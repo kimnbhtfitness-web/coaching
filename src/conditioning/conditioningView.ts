@@ -18,6 +18,7 @@ import type {
   ConditioningBlockKey,
   ConditioningExerciseEntry,
   ConditioningGoal,
+  ConditioningSessionPlan,
   GeneratedConditioningPlan,
   SeasonPhase,
   SportCategory,
@@ -43,7 +44,7 @@ const BLOCK_META: Record<
     order: '03',
     title: 'Sức mạnh Chuyên biệt theo Mặt phẳng',
     eng: 'Sport-Specific & Unilateral Strength',
-    purpose: 'Xây nền sức mạnh đơn chân, chống xoay cột sống và chịu lực ly tâm tương ứng cơ sinh học bộ môn.',
+    purpose: 'Xây nền sức mạnh đơn chân, chống xoay cột sống và chịu lực tương ứng cơ sinh học bộ môn & giai đoạn mùa giải.',
   },
   esd: {
     order: '04',
@@ -61,6 +62,7 @@ const EQUIPMENT_LABELS: Record<EquipmentLevel, string> = {
 
 const uiState = {
   categoryFilter: 'all' as 'all' | SportCategory,
+  activeSessionCode: 'A' as 'A' | 'B' | 'C' | 'D',
   expandedDrills: {} as Record<string, boolean>,
   clientCheckedDrills: {} as Record<string, boolean>,
 };
@@ -89,12 +91,21 @@ export function ensureClientConditioningState(client: KNHostClient): ClientCondi
   return client.conditioning;
 }
 
+function getActiveSession(plan: GeneratedConditioningPlan): ConditioningSessionPlan {
+  const found = plan.sessions.find((s) => s.code === uiState.activeSessionCode);
+  if (found) return found;
+  uiState.activeSessionCode = plan.sessions[0]?.code || 'A';
+  return plan.sessions[0];
+}
+
 function renderDrillRow(
   entry: ConditioningExerciseEntry,
+  sessionCode: string,
   isClientRole: boolean
 ): string {
-  const isExpanded = Boolean(uiState.expandedDrills[entry.id]);
-  const isChecked = Boolean(uiState.clientCheckedDrills[entry.id]);
+  const rowKey = `${sessionCode}_${entry.id}`;
+  const isExpanded = Boolean(uiState.expandedDrills[rowKey]);
+  const isChecked = Boolean(uiState.clientCheckedDrills[rowKey]);
 
   return `
     <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 transition-colors">
@@ -105,7 +116,7 @@ function renderDrillRow(
               ? `
             <button
               type="button"
-              onclick="window.KNConditioning.toggleClientCheck('${esc(entry.id)}')"
+              onclick="window.KNConditioning.toggleClientCheck('${esc(rowKey)}')"
               aria-label="Đánh dấu hoàn thành ${esc(entry.name)}"
               class="mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 transition-colors ${
                 isChecked
@@ -120,6 +131,13 @@ function renderDrillRow(
           }
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              ${
+                entry.pairingLabel
+                  ? `<span class="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">${esc(
+                      entry.pairingLabel
+                    )}</span>`
+                  : ''
+              }
               <h5 class="text-sm font-semibold ${
                 isClientRole && isChecked
                   ? 'line-through text-zinc-400 dark:text-zinc-500'
@@ -167,7 +185,7 @@ function renderDrillRow(
 
           <button
             type="button"
-            onclick="window.KNConditioning.toggleDrillExpand('${esc(entry.id)}')"
+            onclick="window.KNConditioning.toggleDrillExpand('${esc(rowKey)}')"
             class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap shrink-0"
           >
             ${isExpanded ? 'Thu gọn' : 'Kỹ thuật'}
@@ -214,6 +232,127 @@ function renderDrillRow(
       `
           : ''
       }
+    </div>
+  `;
+}
+
+function renderSessionTabsAndContent(
+  plan: GeneratedConditioningPlan,
+  isClientRole: boolean
+): string {
+  const activeSession = getActiveSession(plan);
+  if (!activeSession) return '';
+
+  const tabsHtml = plan.sessions
+    .map((session) => {
+      const isActive = session.code === activeSession.code;
+      return `
+        <button
+          type="button"
+          onclick="window.KNConditioning.selectSession('${session.code}')"
+          class="text-left rounded-xl px-3.5 py-2.5 border transition-colors flex-1 min-w-[180px] ${
+            isActive
+              ? 'border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/35 ring-1 ring-emerald-500/30'
+              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 hover:border-zinc-300 dark:hover:border-zinc-700'
+          }"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-display text-xs font-bold ${
+              isActive ? 'text-emerald-800 dark:text-emerald-300' : 'text-zinc-900 dark:text-zinc-100'
+            }">
+              Buổi ${session.code} · ${esc(session.shortTitle)}
+            </span>
+            <span class="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">${esc(session.recommendedDay)}</span>
+          </div>
+          <div class="mt-1 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
+            <span>${session.exerciseCount} bài · ~${session.estimatedMinutes} phút</span>
+            <span class="truncate">${esc(session.focusTag)}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  const sessionBlocksHtml = (['ramp_prehab', 'power_saq', 'strength', 'esd'] as ConditioningBlockKey[])
+    .map((key) => {
+      const meta = BLOCK_META[key];
+      const entries = activeSession.blocks[key];
+      if (entries.length === 0) {
+        if (key === 'esd') {
+          const reason =
+            plan.state.seasonPhase === 'taper'
+              ? 'Tuần Tapering: Khối ESD gây tích mỏi đã được tắt chủ động để nạp đầy Glycogen và giúp hệ thần kinh tươi tỉnh nhất cho ngày thi đấu.'
+              : plan.sessions.length > 1
+              ? 'Khối ESD đã được tách riêng sang buổi khác trong tuần để tránh hiệu ứng nhiễu (Interference Effect) với buổi tập Sức mạnh.'
+              : 'Khối ESD đang tạm giữ theo Hàng rào An toàn Chéo hiện tại.';
+          return `
+            <div class="rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/40 dark:bg-zinc-950/30 px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
+              <strong class="text-zinc-700 dark:text-zinc-300">${meta.order}. ${meta.title}:</strong> ${esc(reason)}
+            </div>
+          `;
+        }
+        return '';
+      }
+
+      return `
+        <div class="space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+            <div class="flex items-baseline gap-2.5">
+              <span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">${meta.order}</span>
+              <h4 class="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">${meta.title}</h4>
+              <span class="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">${meta.eng}</span>
+            </div>
+            <span class="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">${entries.length} bài tập</span>
+          </div>
+          <div class="space-y-2.5">
+            ${entries.map((e) => renderDrillRow(e, activeSession.code, isClientRole)).join('')}
+          </div>
+        </div>
+      `;
+    })
+    .filter(Boolean)
+    .join('');
+
+  return `
+    <!-- Session Tabs -->
+    <div class="flex flex-wrap gap-2.5">
+      ${tabsHtml}
+    </div>
+
+    <!-- Active Session Summary Strip -->
+    <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h4 class="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50">
+            ${esc(activeSession.title)}
+          </h4>
+          <span class="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+            ${esc(activeSession.recommendedDay)} · ${activeSession.exerciseCount} bài · ~${activeSession.estimatedMinutes} phút
+          </span>
+        </div>
+        <p class="text-xs text-zinc-600 dark:text-zinc-400">${esc(activeSession.subtitle)}</p>
+        <p class="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+          <strong class="text-zinc-700 dark:text-zinc-300">Chiến thuật thực hiện:</strong> ${esc(activeSession.sessionNote)}
+        </p>
+      </div>
+      ${
+        !isClientRole
+          ? `
+        <button
+          type="button"
+          onclick="window.KNConditioning.pushToProgram('${activeSession.code}')"
+          class="px-3 py-2 rounded-xl border border-emerald-500/50 bg-white dark:bg-zinc-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+        >
+          Đẩy riêng Buổi ${activeSession.code}
+        </button>
+      `
+          : ''
+      }
+    </div>
+
+    <!-- Focused 4-6 Exercise Blocks -->
+    <div class="space-y-5">
+      ${sessionBlocksHtml}
     </div>
   `;
 }
@@ -289,6 +428,7 @@ function renderHrZoneMap(plan: GeneratedConditioningPlan): string {
 }
 
 function renderWeeklySplit(plan: GeneratedConditioningPlan): string {
+  const activeSession = getActiveSession(plan);
   const roleHeaderStyle: Record<string, string> = {
     sc_primary: 'text-emerald-700 dark:text-emerald-400',
     sc_power: 'text-amber-700 dark:text-amber-400',
@@ -305,7 +445,7 @@ function renderWeeklySplit(plan: GeneratedConditioningPlan): string {
             Lịch Phân bổ Tải 7 Ngày (Smart Weekly Split)
           </h3>
           <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Tự động tách buổi S&C nặng khỏi ngày thi đấu chính tối thiểu 48 giờ · ${plan.state.sportDaysPerWeek} buổi ${esc(plan.sport.name)} + ${plan.state.scDaysPerWeek} buổi S&C / tuần.
+            Bấm trực tiếp vào ngày S&C (Buổi A/B/C) để mở giáo án tương ứng · ${plan.state.sportDaysPerWeek} buổi ${esc(plan.sport.name)} + ${plan.sessions.length} buổi S&C / tuần.
           </p>
         </div>
         <div class="text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 shrink-0">
@@ -325,17 +465,40 @@ function renderWeeklySplit(plan: GeneratedConditioningPlan): string {
 
       <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
         ${plan.weeklySchedule
-          .map(
-            (day) => `
-          <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 p-3 flex flex-col justify-between">
-            <div>
-              <div class="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">${esc(day.dayLabel)}</div>
-              <div class="mt-1 text-xs font-bold ${roleHeaderStyle[day.role] || 'text-zinc-900 dark:text-zinc-100'}">${esc(day.title)}</div>
-            </div>
-            <p class="mt-2 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">${esc(day.detail)}</p>
-          </div>
-        `
-          )
+          .map((day) => {
+            const isSelectedSc = day.sessionCode && day.sessionCode === activeSession?.code;
+            if (day.sessionCode) {
+              return `
+                <button
+                  type="button"
+                  onclick="window.KNConditioning.selectSession('${day.sessionCode}')"
+                  class="text-left rounded-xl border p-3 flex flex-col justify-between transition-colors ${
+                    isSelectedSc
+                      ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 ring-1 ring-emerald-500/30'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 hover:border-emerald-400 dark:hover:border-emerald-600'
+                  }"
+                >
+                  <div>
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">${esc(day.dayLabel)}</span>
+                      <span class="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400">Buổi ${day.sessionCode}</span>
+                    </div>
+                    <div class="mt-1 text-xs font-bold ${roleHeaderStyle[day.role] || 'text-zinc-900 dark:text-zinc-100'}">${esc(day.title)}</div>
+                  </div>
+                  <p class="mt-2 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">${esc(day.detail)}</p>
+                </button>
+              `;
+            }
+            return `
+              <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/50 p-3 flex flex-col justify-between">
+                <div>
+                  <div class="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">${esc(day.dayLabel)}</div>
+                  <div class="mt-1 text-xs font-bold ${roleHeaderStyle[day.role] || 'text-zinc-900 dark:text-zinc-100'}">${esc(day.title)}</div>
+                </div>
+                <p class="mt-2 text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">${esc(day.detail)}</p>
+              </div>
+            `;
+          })
           .join('')}
       </div>
     </section>
@@ -358,6 +521,7 @@ export function renderConditioningView(bridge: KNHostBridge): string {
   const state = ensureClientConditioningState(client);
   const plan = generateConditioningPlan(state, client.age ?? 30, client.rehab);
   const sport = plan.sport;
+  const phaseMeta = SEASON_PHASE_META[state.seasonPhase];
   const filteredSports =
     uiState.categoryFilter === 'all'
       ? SPORT_PROFILES
@@ -447,31 +611,6 @@ export function renderConditioningView(bridge: KNHostBridge): string {
   `
       : '';
 
-  const blocksHtml = (['ramp_prehab', 'power_saq', 'strength', 'esd'] as ConditioningBlockKey[])
-    .map((key) => {
-      const meta = BLOCK_META[key];
-      const entries = plan.blocks[key];
-      return `
-        <div class="space-y-3">
-          <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 border-b border-zinc-200 dark:border-zinc-800 pb-2">
-            <div class="flex items-baseline gap-2.5">
-              <span class="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">${meta.order}</span>
-              <h4 class="font-display text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">${meta.title}</h4>
-              <span class="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">${meta.eng}</span>
-            </div>
-            <span class="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">${entries.length} bài tập</span>
-          </div>
-          <p class="text-xs text-zinc-600 dark:text-zinc-400">${meta.purpose}</p>
-          ${
-            entries.length > 0
-              ? `<div class="space-y-2.5">${entries.map((e) => renderDrillRow(e, role === 'client')).join('')}</div>`
-              : `<div class="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 p-4 text-xs text-zinc-500 dark:text-zinc-400">Khối này đang tạm ẩn theo Hàng rào An toàn Chéo hoặc không có bài tập phù hợp ngưỡng an toàn hiện tại.</div>`
-          }
-        </div>
-      `;
-    })
-    .join('');
-
   // Client Read-Only View
   if (role === 'client') {
     return `
@@ -479,13 +618,13 @@ export function renderConditioningView(bridge: KNHostBridge): string {
         <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div class="text-xs font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              Individualized Conditioning · ${esc(SEASON_PHASE_META[state.seasonPhase].short)}
+              Individualized Conditioning · ${esc(phaseMeta.short)}
             </div>
             <h2 class="mt-1 font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50">
               Phác đồ Thể thao Đặc thù: ${esc(sport.name)}
             </h2>
             <p class="mt-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-              ${plan.totalExercises} bài tập · ~${plan.estimatedMinutes} phút · Trần RPE ≤ ${plan.rpeCap}/10 · Bảo vệ khớp: ${esc(highRiskRegionsText)}
+              ${plan.sessions.length} buổi S&C/tuần · ~${plan.totalExercises} bài/buổi (~${plan.estimatedMinutes} phút) · Trần RPE ≤ ${plan.rpeCap}/10 · Bảo vệ khớp: ${esc(highRiskRegionsText)}
             </p>
           </div>
           <button
@@ -500,16 +639,16 @@ export function renderConditioningView(bridge: KNHostBridge): string {
         ${safetyBannerHtml}
         ${renderHrZoneMap(plan)}
 
-        <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 space-y-6">
+        <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 space-y-5">
           <div>
             <h3 class="font-display text-base font-bold text-zinc-900 dark:text-zinc-50">
-              Lộ trình 4 Khối Buổi tập S&C Hôm nay
+              Chọn Buổi tập S&C Hôm nay (${plan.sessions.length} buổi chia tách khoa học)
             </h3>
             <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Đánh dấu từng bài tập khi hoàn thành và bấm "Kỹ thuật" để xem hướng dẫn chi tiết.
+              Mỗi buổi chỉ gồm 4–6 bài trọng tâm để giữ kỹ thuật sắc nét. Đánh dấu hoàn thành và bấm "Kỹ thuật" khi cần.
             </p>
           </div>
-          ${blocksHtml}
+          ${renderSessionTabsAndContent(plan, true)}
         </section>
 
         ${renderWeeklySplit(plan)}
@@ -524,13 +663,13 @@ export function renderConditioningView(bridge: KNHostBridge): string {
       <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div class="text-xs font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-            NSCA · NASM PES · Individualized Sport-Specific Conditioning
+            NSCA · NASM PES · Periodized Split Conditioning
           </div>
           <h2 class="mt-1 font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50">
             Thể thao Đặc thù (S&C) — ${esc(client.name)}
           </h2>
           <p class="mt-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-            10 bộ môn chuẩn cơ sinh học · Tự động khóa an toàn chéo theo Hồ sơ Xương khớp & Bệnh mạn tính · Định chuẩn vùng tim mạch Polar H10.
+            Đổi bài tập theo 4 mùa giải · Tự động chia buổi 4–6 bài (~${plan.estimatedMinutes}p/buổi) tránh quá tải · Khóa an toàn Bệnh lý & Polar H10.
           </p>
         </div>
 
@@ -547,7 +686,7 @@ export function renderConditioningView(bridge: KNHostBridge): string {
             onclick="window.KNConditioning.pushToProgram()"
             class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
           >
-            Đẩy vào Giáo án NASM OPT
+            Đẩy ${plan.sessions.length} buổi vào Giáo án NASM OPT
           </button>
         </div>
       </div>
@@ -672,17 +811,17 @@ export function renderConditioningView(bridge: KNHostBridge): string {
       <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-5">
         <div class="pb-3 border-b border-zinc-100 dark:border-zinc-800">
           <h3 class="font-display text-base font-bold text-zinc-900 dark:text-zinc-50">
-            2. Hồ sơ Cá nhân hóa VĐV, Mùa giải & Thông số đầu vào
+            2. Phân kỳ Mùa giải, Chia buổi & Thông số VĐV
           </h3>
           <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Điều chỉnh giai đoạn mùa giải, tải sân hiện tại, mục tiêu và bài test đầu vào — toàn bộ bài tập, số hiệp, RPE và lịch 7 ngày cập nhật tức thì.
+            Chuyển đổi mùa giải sẽ tự động thay đổi bộ bài tập, phương thức co cơ (Ly tâm → Bùng nổ → Ít đau cơ Low-DOMS → Kích hoạt CNS) và cách chia buổi.
           </p>
         </div>
 
         <!-- Season Phase 4-tab bar -->
-        <div>
-          <label class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
-            Giai đoạn Mùa giải (Periodization Phase)
+        <div class="space-y-3">
+          <label class="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            Giai đoạn Mùa giải (Periodization Phase — Tự động đổi hệ thống bài tập)
           </label>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             ${(['off_season', 'pre_season', 'in_season', 'taper'] as SeasonPhase[])
@@ -695,7 +834,7 @@ export function renderConditioningView(bridge: KNHostBridge): string {
                     onclick="window.KNConditioning.updateField('seasonPhase', '${ph}')"
                     class="text-left rounded-xl p-3 border transition-colors ${
                       active
-                        ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+                        ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 ring-1 ring-emerald-500/30'
                         : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/50 hover:border-zinc-300 dark:hover:border-zinc-700'
                     }"
                   >
@@ -705,6 +844,28 @@ export function renderConditioningView(bridge: KNHostBridge): string {
                 `;
               })
               .join('')}
+          </div>
+
+          <!-- Active Phase Physiology & Split Strategy Strip -->
+          <div class="rounded-xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-bold">
+                Chiến lược chọn bài · ${esc(phaseMeta.short)}
+              </div>
+              <p class="mt-1 text-zinc-700 dark:text-zinc-300 leading-relaxed">${esc(plan.phaseStrategyNote)}</p>
+            </div>
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-bold">
+                Kiểu co cơ & Kiểm soát DOMS
+              </div>
+              <p class="mt-1 text-zinc-700 dark:text-zinc-300 leading-relaxed">${esc(phaseMeta.contractionBias)}</p>
+            </div>
+            <div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-bold">
+                Cấu trúc Chia buổi & ESD
+              </div>
+              <p class="mt-1 text-zinc-700 dark:text-zinc-300 leading-relaxed">${esc(phaseMeta.esdStrategy)}</p>
+            </div>
           </div>
         </div>
 
@@ -867,15 +1028,15 @@ export function renderConditioningView(bridge: KNHostBridge): string {
       <!-- SECTION 3: POLAR H10 HR ZONES -->
       ${renderHrZoneMap(plan)}
 
-      <!-- SECTION 4: 4-BLOCK INDIVIDUALIZED SESSION -->
-      <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 space-y-6">
+      <!-- SECTION 4: SPLIT MICROCYCLE SESSIONS (4-6 DRILLS EACH) -->
+      <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-zinc-100 dark:border-zinc-800">
           <div>
             <h3 class="font-display text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-50">
-              3. Kế hoạch Buổi tập Individualized Conditioning (4 Khối chuẩn NSCA)
+              3. Kế hoạch Chia buổi S&C (${plan.sessions.length} buổi/tuần · 4–6 bài/buổi)
             </h3>
             <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-mono tabular-nums">
-              ${plan.totalExercises} bài tập · Ước lượng ${plan.estimatedMinutes} phút · Trần RPE ≤ ${plan.rpeCap}/10 · Nghỉ tối thiểu ${plan.minRestFloor}s
+              Trung bình ~${plan.totalExercises} bài/buổi (~${plan.estimatedMinutes} phút) · Trần RPE ≤ ${plan.rpeCap}/10 · Nghỉ tối thiểu ${plan.minRestFloor}s
             </p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -884,19 +1045,12 @@ export function renderConditioningView(bridge: KNHostBridge): string {
               onclick="window.KNConditioning.pushToProgram()"
               class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              Đẩy vào Giáo án NASM OPT
+              Đẩy toàn bộ ${plan.sessions.length} buổi vào Giáo án
             </button>
           </div>
         </div>
 
-        <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 text-xs">
-          <div class="font-semibold text-zinc-800 dark:text-zinc-200 mb-1">Cơ sở cá nhân hóa phác đồ hiện tại</div>
-          <ul class="space-y-1 text-zinc-600 dark:text-zinc-400 list-disc pl-4">
-            ${plan.individualizationReasons.map((r) => `<li>${esc(r)}</li>`).join('')}
-          </ul>
-        </div>
-
-        ${blocksHtml}
+        ${renderSessionTabsAndContent(plan, false)}
 
         <!-- Sport Recovery Tips -->
         <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-4 text-xs">
@@ -924,15 +1078,18 @@ export function buildPrintableConditioningReportHtml(
   const brand = coach.brandName || 'KN Smart Coaching OS';
   const coachName = coach.coachName || 'Huấn luyện viên S&C';
   const todayStr = new Date().toLocaleDateString('vi-VN');
+  const phaseMeta = SEASON_PHASE_META[plan.state.seasonPhase];
 
-  const allBlocks = (['ramp_prehab', 'power_saq', 'strength', 'esd'] as ConditioningBlockKey[])
-    .map((key) => {
-      const meta = BLOCK_META[key];
-      const rows = plan.blocks[key]
+  const sessionsHtml = plan.sessions
+    .map((session) => {
+      const rows = session.exercises
         .map(
           (e) => `
           <tr style="border-bottom:1px solid #e4e4e7;">
-            <td style="padding:6px 8px;font-weight:600;color:#18181b;">
+            <td style="padding:5px 7px;font-family:monospace;font-weight:700;color:#059669;white-space:nowrap;">${esc(
+              e.pairingLabel || BLOCK_META[e.block].order
+            )}</td>
+            <td style="padding:5px 7px;font-weight:600;color:#18181b;">
               ${esc(e.name)}
               <div style="font-size:10px;font-weight:400;color:#52525b;">${esc(e.targetQuality)}${
             e.hrZoneLabel ? ` · ${esc(e.hrZoneLabel)}` : ''
@@ -943,34 +1100,41 @@ export function buildPrintableConditioningReportHtml(
                   : ''
               }
             </td>
-            <td style="padding:6px 8px;text-align:center;font-family:monospace;">${e.sets}</td>
-            <td style="padding:6px 8px;text-align:center;font-family:monospace;">${esc(e.reps)}</td>
-            <td style="padding:6px 8px;text-align:center;font-family:monospace;">${esc(e.tempo)}</td>
-            <td style="padding:6px 8px;text-align:center;font-family:monospace;">${e.rest}s</td>
-            <td style="padding:6px 8px;text-align:center;font-family:monospace;font-weight:700;">${e.targetRpe}</td>
+            <td style="padding:5px 7px;text-align:center;font-family:monospace;">${e.sets}</td>
+            <td style="padding:5px 7px;text-align:center;font-family:monospace;">${esc(e.reps)}</td>
+            <td style="padding:5px 7px;text-align:center;font-family:monospace;">${esc(e.tempo)}</td>
+            <td style="padding:5px 7px;text-align:center;font-family:monospace;">${e.rest}s</td>
+            <td style="padding:5px 7px;text-align:center;font-family:monospace;font-weight:700;">${e.targetRpe}</td>
           </tr>
         `
         )
         .join('');
 
       return `
-        <div style="margin-top:14px;">
-          <div style="font-size:12px;font-weight:700;color:#059669;margin-bottom:4px;">
-            ${meta.order}. ${esc(meta.title)} (${esc(meta.eng)})
+        <div style="margin-top:14px;page-break-inside:avoid;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;">
+            <div style="font-size:12.5px;font-weight:800;color:#059669;">
+              ${esc(session.title)} (${esc(session.recommendedDay)})
+            </div>
+            <div style="font-size:10.5px;font-family:monospace;color:#52525b;">
+              ${session.exerciseCount} bài · ~${session.estimatedMinutes} phút · ${esc(session.focusTag)}
+            </div>
           </div>
-          <table style="width:100%;border-collapse:collapse;font-size:11px;border:1px solid #d4d4d8;">
+          <div style="font-size:10px;color:#52525b;margin-bottom:5px;">${esc(session.sessionNote)}</div>
+          <table style="width:100%;border-collapse:collapse;font-size:10.8px;border:1px solid #d4d4d8;">
             <thead>
               <tr style="background:#f4f4f5;color:#27272a;">
-                <th style="padding:6px 8px;text-align:left;">Bài tập & Mục tiêu</th>
-                <th style="padding:6px 8px;text-align:center;width:44px;">Hiệp</th>
-                <th style="padding:6px 8px;text-align:center;width:95px;">Lần / Thời lượng</th>
-                <th style="padding:6px 8px;text-align:center;width:60px;">Tempo</th>
-                <th style="padding:6px 8px;text-align:center;width:52px;">Nghỉ</th>
-                <th style="padding:6px 8px;text-align:center;width:44px;">RPE</th>
+                <th style="padding:5px 7px;text-align:left;width:82px;">Khối / Cặp</th>
+                <th style="padding:5px 7px;text-align:left;">Bài tập & Mục tiêu</th>
+                <th style="padding:5px 7px;text-align:center;width:40px;">Hiệp</th>
+                <th style="padding:5px 7px;text-align:center;width:92px;">Lần / Thời lượng</th>
+                <th style="padding:5px 7px;text-align:center;width:58px;">Tempo</th>
+                <th style="padding:5px 7px;text-align:center;width:46px;">Nghỉ</th>
+                <th style="padding:5px 7px;text-align:center;width:40px;">RPE</th>
               </tr>
             </thead>
             <tbody>
-              ${rows || `<tr><td colspan="6" style="padding:8px;color:#71717a;">Không có bài tập trong khối này theo ngưỡng an toàn hiện tại.</td></tr>`}
+              ${rows}
             </tbody>
           </table>
         </div>
@@ -983,7 +1147,7 @@ export function buildPrintableConditioningReportHtml(
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #10b981;padding-bottom:10px;">
         <div>
           <div style="font-size:17px;font-weight:800;color:#09090b;">${esc(brand)}</div>
-          <div style="font-size:11px;color:#52525b;">Phác đồ Thể thao Đặc thù (Individualized S&C · NSCA / NASM PES)</div>
+          <div style="font-size:11px;color:#52525b;">Phác đồ Thể thao Đặc thù Chia buổi (Periodized Split S&C · NSCA / NASM PES)</div>
         </div>
         <div style="text-align:right;font-size:11px;color:#3f3f46;">
           <div><strong>HLV:</strong> ${esc(coachName)}</div>
@@ -995,13 +1159,17 @@ export function buildPrintableConditioningReportHtml(
         <div>
           <div><strong>Học viên / VĐV:</strong> ${esc(client.name)} (${client.age ?? 30} tuổi)</div>
           <div><strong>Bộ môn:</strong> ${esc(plan.sport.name)} (${esc(plan.sport.engName)})</div>
-          <div><strong>Giai đoạn mùa giải:</strong> ${esc(SEASON_PHASE_META[plan.state.seasonPhase].label)}</div>
+          <div><strong>Giai đoạn mùa giải:</strong> ${esc(phaseMeta.label)}</div>
         </div>
         <div>
-          <div><strong>Cấp độ & Tần suất:</strong> ${esc(ATHLETE_LEVEL_META[plan.state.level].label)} · ${plan.state.sportDaysPerWeek} buổi môn + ${plan.state.scDaysPerWeek} buổi S&C/tuần</div>
+          <div><strong>Chia buổi S&C:</strong> ${plan.sessions.length} buổi/tuần (~${plan.totalExercises} bài · ~${plan.estimatedMinutes}p/buổi)</div>
           <div><strong>Polar H10 HRmax:</strong> ${plan.useRpeOverHr ? `Ưu tiên RPE ≤ ${plan.rpeCap}/10 (Beta-blocker)` : `${plan.maxHr} bpm · RPE ≤ ${plan.rpeCap}/10`}</div>
-          <div><strong>Thời lượng ước tính:</strong> ~${plan.estimatedMinutes} phút (${plan.totalExercises} bài tập)</div>
+          <div><strong>Cơ chế co cơ:</strong> ${esc(phaseMeta.contractionBias)}</div>
         </div>
+      </div>
+
+      <div style="margin-top:8px;padding:7px 10px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:6px;font-size:10.5px;color:#065f46;">
+        <strong>Chiến lược phân kỳ mùa giải:</strong> ${esc(plan.phaseStrategyNote)}
       </div>
 
       ${
@@ -1017,9 +1185,9 @@ export function buildPrintableConditioningReportHtml(
           : ''
       }
 
-      ${allBlocks}
+      ${sessionsHtml}
 
-      <div style="margin-top:14px;">
+      <div style="margin-top:14px;page-break-inside:avoid;">
         <div style="font-size:12px;font-weight:700;color:#18181b;margin-bottom:4px;">Lịch phân bổ tải 7 ngày (Weekly Split)</div>
         <table style="width:100%;border-collapse:collapse;font-size:10.5px;border:1px solid #d4d4d8;">
           <tbody>
@@ -1028,7 +1196,7 @@ export function buildPrintableConditioningReportHtml(
                 (d) => `
               <tr style="border-bottom:1px solid #e4e4e7;">
                 <td style="padding:5px 8px;font-weight:700;width:72px;background:#f4f4f5;">${esc(d.dayLabel)}</td>
-                <td style="padding:5px 8px;font-weight:600;width:190px;">${esc(d.title)}</td>
+                <td style="padding:5px 8px;font-weight:600;width:210px;">${esc(d.title)}</td>
                 <td style="padding:5px 8px;color:#3f3f46;">${esc(d.detail)}</td>
               </tr>
             `
@@ -1055,11 +1223,17 @@ export function createConditioningController(bridge: KNHostBridge) {
       bridge.renderMainViewport();
     },
 
+    selectSession: (code: 'A' | 'B' | 'C' | 'D') => {
+      uiState.activeSessionCode = code;
+      bridge.renderMainViewport();
+    },
+
     selectSport: (sportId: string) => {
       const client = bridge.getActiveClient();
       if (!client) return;
       const state = ensureClientConditioningState(client);
       state.sportId = sportId;
+      uiState.activeSessionCode = 'A';
       rerender();
     },
 
@@ -1068,6 +1242,9 @@ export function createConditioningController(bridge: KNHostBridge) {
       if (!client) return;
       const state = ensureClientConditioningState(client);
       (state as unknown as Record<string, unknown>)[field] = value;
+      if (field === 'seasonPhase') {
+        uiState.activeSessionCode = 'A';
+      }
       rerender();
     },
 
@@ -1081,6 +1258,7 @@ export function createConditioningController(bridge: KNHostBridge) {
         state.sportDaysPerWeek = Math.max(0, Math.min(6, Math.round(parsed)));
       } else {
         state.scDaysPerWeek = Math.max(1, Math.min(4, Math.round(parsed)));
+        uiState.activeSessionCode = 'A';
       }
       rerender();
     },
@@ -1128,17 +1306,17 @@ export function createConditioningController(bridge: KNHostBridge) {
       rerender();
     },
 
-    toggleDrillExpand: (drillId: string) => {
-      uiState.expandedDrills[drillId] = !uiState.expandedDrills[drillId];
+    toggleDrillExpand: (rowKey: string) => {
+      uiState.expandedDrills[rowKey] = !uiState.expandedDrills[rowKey];
       bridge.renderMainViewport();
     },
 
-    toggleClientCheck: (drillId: string) => {
-      uiState.clientCheckedDrills[drillId] = !uiState.clientCheckedDrills[drillId];
+    toggleClientCheck: (rowKey: string) => {
+      uiState.clientCheckedDrills[rowKey] = !uiState.clientCheckedDrills[rowKey];
       bridge.renderMainViewport();
     },
 
-    pushToProgram: () => {
+    pushToProgram: (onlySessionCode?: 'A' | 'B' | 'C' | 'D') => {
       const client = bridge.getActiveClient();
       if (!client || !client.program) {
         bridge.showToast('Chưa tìm thấy giáo án của học viên.', 'error');
@@ -1155,13 +1333,11 @@ export function createConditioningController(bridge: KNHostBridge) {
         return;
       }
 
-      const allEntries = [
-        ...plan.blocks.ramp_prehab,
-        ...plan.blocks.power_saq,
-        ...plan.blocks.strength,
-        ...plan.blocks.esd,
-      ];
+      const sessionsToPush = onlySessionCode
+        ? plan.sessions.filter((s) => s.code === onlySessionCode)
+        : plan.sessions;
 
+      const allEntries = sessionsToPush.flatMap((s) => s.exercises);
       if (allEntries.length === 0) {
         bridge.showToast('Không có bài tập phù hợp để đẩy vào giáo án.', 'warning');
         return;
@@ -1192,43 +1368,61 @@ export function createConditioningController(bridge: KNHostBridge) {
         }
       }
 
-      const sessionId = `sc_session_${plan.sport.id}`;
-      const sessionTitle = `Buổi Thể thao S&C — ${plan.sport.name} (${SEASON_PHASE_META[state.seasonPhase].short})`;
-      const sessionFocus = `${GOAL_META[state.primaryGoal].label} · Polar H10 HRmax ${plan.maxHr} bpm · RPE ≤ ${plan.rpeCap}`;
+      const phaseShort = SEASON_PHASE_META[state.seasonPhase].short;
 
-      const newItems = allEntries.map((entry, idx) => ({
-        uid: `sc_${Date.now()}_${idx}_${entry.id}`,
-        exerciseId: entry.id,
-        sets: entry.sets,
-        reps: entry.hrZoneLabel ? `${entry.reps} (${entry.hrZoneLabel})` : entry.reps,
-        tempo: entry.tempo,
-        rest: entry.rest,
-        targetRpe: entry.targetRpe,
-      }));
+      // If pushing all split sessions, cleanly replace previous auto-pushed S&C sessions
+      if (!onlySessionCode) {
+        client.program.sessions = client.program.sessions.filter(
+          (s) =>
+            !String(s.id).startsWith('sc_session_') &&
+            !String(s.name).startsWith('Buổi Thể thao S&C —') &&
+            !String(s.name).startsWith('S&C Buổi ')
+        );
+      }
 
-      const existingIdx = client.program.sessions.findIndex(
-        (s) => s.id === sessionId || s.name.startsWith('Buổi Thể thao S&C —')
-      );
+      const timestamp = Date.now();
+      for (const session of sessionsToPush) {
+        const sessionId = `sc_session_${plan.sport.id}_${session.code}`;
+        const sessionTitle = `S&C Buổi ${session.code}: ${session.shortTitle} — ${plan.sport.name} (${phaseShort})`;
+        const sessionFocus = `${session.recommendedDay} · ${session.exerciseCount} bài (~${session.estimatedMinutes}p) · ${session.focusTag} · RPE ≤ ${plan.rpeCap}`;
 
-      if (existingIdx >= 0) {
-        client.program.sessions[existingIdx] = {
-          id: sessionId,
-          name: sessionTitle,
-          focus: sessionFocus,
-          items: newItems,
-        };
-      } else {
-        client.program.sessions.push({
-          id: sessionId,
-          name: sessionTitle,
-          focus: sessionFocus,
-          items: newItems,
-        });
+        const newItems = session.exercises.map((entry, idx) => ({
+          uid: `sc_${timestamp}_${session.code}_${idx}_${entry.id}`,
+          exerciseId: entry.id,
+          sets: entry.sets,
+          reps: entry.hrZoneLabel
+            ? `${entry.reps} (${entry.hrZoneLabel})`
+            : entry.pairingLabel
+            ? `${entry.reps} · ${entry.pairingLabel}`
+            : entry.reps,
+          tempo: entry.tempo,
+          rest: entry.rest,
+          targetRpe: entry.targetRpe,
+        }));
+
+        const existingIdx = client.program.sessions.findIndex((s) => s.id === sessionId);
+        if (existingIdx >= 0) {
+          client.program.sessions[existingIdx] = {
+            id: sessionId,
+            name: sessionTitle,
+            focus: sessionFocus,
+            items: newItems,
+          };
+        } else {
+          client.program.sessions.push({
+            id: sessionId,
+            name: sessionTitle,
+            focus: sessionFocus,
+            items: newItems,
+          });
+        }
       }
 
       bridge.saveState();
       bridge.showToast(
-        `Đã đẩy "${sessionTitle}" (${newItems.length} bài tập, RPE ≤ ${plan.rpeCap}) vào Giáo án NASM OPT.`,
+        onlySessionCode
+          ? `Đã đẩy S&C Buổi ${onlySessionCode} (${allEntries.length} bài · ${phaseShort}) vào Giáo án NASM OPT.`
+          : `Đã đẩy ${sessionsToPush.length} buổi S&C (${plan.sport.name} · ${phaseShort}, trung bình ${plan.totalExercises} bài/buổi) vào Giáo án NASM OPT.`,
         'success'
       );
       bridge.setView('builder');

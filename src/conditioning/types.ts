@@ -20,11 +20,14 @@ export type ConditioningGoal =
 
 export type ConditioningBlockKey = 'ramp_prehab' | 'power_saq' | 'strength' | 'esd';
 
+export type DrillFocusDomain = 'lower' | 'upper_rotational' | 'full_saq' | 'esd';
+
 export interface SportDrill {
   id: string;
   name: string;
   engName: string;
   block: 'power_saq' | 'strength' | 'esd';
+  domain?: DrillFocusDomain;
   equipment: EquipmentLevel;
   level: 1 | 2 | 3;
   targetQuality: string;
@@ -44,6 +47,14 @@ export interface SportDrill {
   avoidIfTags?: string[];
   safeAlternativeId?: string;
   boostForGoals?: ConditioningGoal[];
+  lowDoms?: boolean;
+}
+
+export interface PhaseDrillBlueprint {
+  powerSaqDrillIds: string[];
+  strengthDrillIds: string[];
+  esdDrillIds: string[];
+  phaseNote: string;
 }
 
 export interface SportProfile {
@@ -65,6 +76,7 @@ export interface SportProfile {
   powerSaqDrillIds: string[];
   strengthDrillIds: string[];
   esdDrillIds: string[];
+  phaseBlueprints: Record<SeasonPhase, PhaseDrillBlueprint>;
   recommendedBenchmarks: {
     primaryTest: string;
     targetRecreational: string;
@@ -99,6 +111,8 @@ export interface ConditioningExerciseEntry {
   name: string;
   engName: string;
   block: ConditioningBlockKey;
+  domain?: DrillFocusDomain;
+  pairingLabel?: string;
   targetQuality: string;
   sets: number;
   reps: string;
@@ -117,11 +131,27 @@ export interface ConditioningExerciseEntry {
   sourceReason: string;
 }
 
+export interface ConditioningSessionPlan {
+  id: string;
+  code: 'A' | 'B' | 'C' | 'D';
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  recommendedDay: string;
+  focusTag: string;
+  blocks: Record<ConditioningBlockKey, ConditioningExerciseEntry[]>;
+  exercises: ConditioningExerciseEntry[];
+  exerciseCount: number;
+  estimatedMinutes: number;
+  sessionNote: string;
+}
+
 export interface WeeklyScheduleDay {
   dayLabel: string;
   role: 'sport' | 'sc_primary' | 'sc_power' | 'recovery' | 'match_or_long';
   title: string;
   detail: string;
+  sessionCode?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface HrZoneBand {
@@ -146,8 +176,12 @@ export interface GeneratedConditioningPlan {
   crossSafetyNotes: string[];
   swappedOrFilteredNotes: string[];
   individualizationReasons: string[];
+  phaseStrategyNote: string;
   loadBalanceWarning?: string;
+  /** Full pool of phase-resolved exercises across all blocks */
   blocks: Record<ConditioningBlockKey, ConditioningExerciseEntry[]>;
+  /** Practical, balanced S&C sessions (4–6 drills each, 25–50 min) split across the weekly microcycle */
+  sessions: ConditioningSessionPlan[];
   weeklySchedule: WeeklyScheduleDay[];
   totalExercises: number;
   estimatedMinutes: number;
