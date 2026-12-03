@@ -3,6 +3,7 @@ import { createConditioningController } from '../conditioning/conditioningView';
 import { createNutritionController } from '../nutrition/nutritionView';
 import { createRoadmapController } from '../roadmap/roadmapView';
 import { createBodyProgressController } from '../body/bodyView';
+import { createCheckinController } from '../checkin/checkinView';
 
 declare global {
   interface Window {
@@ -11,6 +12,7 @@ declare global {
     KNNutrition?: ReturnType<typeof createNutritionController>;
     KNRoadmap?: ReturnType<typeof createRoadmapController>;
     KNBody?: ReturnType<typeof createBodyProgressController>;
+    KNCheckin?: ReturnType<typeof createCheckinController>;
     __KN_HOST_BRIDGE__?: KNHostBridge;
   }
 }
@@ -21,6 +23,7 @@ export function initKNRehabModule(bridge: KNHostBridge) {
   window.KNNutrition = createNutritionController(bridge);
   window.KNRoadmap = createRoadmapController(bridge);
   window.KNBody = createBodyProgressController(bridge);
+  window.KNCheckin = createCheckinController(bridge);
   if (document.readyState !== 'loading') {
     const vp = document.getElementById('main-viewport');
     if (
@@ -30,6 +33,7 @@ export function initKNRehabModule(bridge: KNHostBridge) {
         vp.textContent.includes('Đang khởi tạo phân hệ Thể thao Đặc thù') ||
         vp.textContent.includes('Đang khởi tạo phân hệ Lộ trình') ||
         vp.textContent.includes('Đang khởi tạo phân hệ Hình thể') ||
+        vp.textContent.includes('Đang khởi tạo phân hệ Check-in') ||
         vp.textContent.includes('Quản lý Dinh dưỡng Linh hoạt'))
     ) {
       bridge.renderMainViewport();

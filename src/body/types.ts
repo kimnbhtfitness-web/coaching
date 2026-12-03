@@ -13,6 +13,17 @@ export interface BodyMeasurementLog {
 
 export type PhotoAngle = 'front' | 'side' | 'back';
 
+export interface PhotoAdjustments {
+  zoom: number; // 100 - 220 (%)
+  panX: number; // -40 - 40 (%)
+  panY: number; // -40 - 40 (%)
+  rotateDeg: number; // -15 - 15 (deg)
+  flipX: boolean;
+  brightness: number; // 70 - 140 (%)
+  contrast: number; // 80 - 135 (%)
+  saturate: number; // 70 - 130 (%)
+}
+
 export interface ProgressPhotoEntry {
   id: string;
   date: string;
@@ -21,6 +32,7 @@ export interface ProgressPhotoEntry {
   weightKg: number | null;
   imageDataUrl: string;
   note: string;
+  adjust?: PhotoAdjustments;
 }
 
 export interface ClientBodyProgressState {

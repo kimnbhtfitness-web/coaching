@@ -2319,7 +2319,17 @@
         showBodyMetrics: true,
         showBeforeAfter: true,
       };
-      let assessmentViewState = { subTab: 'ohsa', benchmarkMetric: 'tTest', photoCompareMode: 'side', compareSliderPct: 50 };
+      let assessmentViewState = {
+        subTab: 'ohsa',
+        benchmarkMetric: 'tTest',
+        photoCompareMode: 'side',
+        compareSliderPct: 50,
+        photoGrid: true,
+        photoGhostOpacity: 50,
+        photoEditSlot: 'after',
+        reassessLeftId: null,
+        reassessRightId: null,
+      };
       let nutritionMealTab = 'breakfast';
       let volumeChartInstance = null;
       let readinessChartInstance = null;
@@ -3594,6 +3604,7 @@
         { id: 'logger', label: 'Nhật ký Buổi tập', short: 'Nhật ký', icon: 'clipboard-check', group: 'Phân hệ 1: Giáo án & Tập luyện' },
         { id: 'strength', label: '1RM & Kỷ lục PR', short: '1RM / PR', icon: 'trophy', group: 'Phân hệ 1: Giáo án & Tập luyện' },
         { id: 'assessment', label: 'Đánh giá OHSA & SQA Test', short: 'Đánh giá', icon: 'clipboard-list', group: 'Phân hệ 1: Giáo án & Tập luyện' },
+        { id: 'checkin', label: 'Check-in Tuần & Form Review', short: 'Check-in', icon: 'video', group: 'Phân hệ 1: Giáo án & Tập luyện' },
         { id: 'rehab', label: 'Sàng lọc & Phác đồ Bệnh lý', short: 'Bệnh lý', icon: 'stethoscope', group: 'Phân hệ 1: Giáo án & Tập luyện' },
         { id: 'conditioning', label: 'Thể thao Đặc thù (S&C)', short: 'Thể thao', icon: 'zap', group: 'Phân hệ 1: Giáo án & Tập luyện' },
         { id: 'roadmap', label: 'Lộ trình 3–6–12 Tháng', short: 'Lộ trình', icon: 'milestone', group: 'Phân hệ 1: Giáo án & Tập luyện' },
@@ -3607,6 +3618,7 @@
       const CLIENT_NAV = [
         { id: 'overview', label: 'Hôm nay', short: 'Hôm nay', icon: 'home' },
         { id: 'logger', label: 'Tập luyện', short: 'Buổi tập', icon: 'dumbbell' },
+        { id: 'checkin', label: 'Check-in Tuần', short: 'Check-in', icon: 'video' },
         { id: 'nutrition', label: 'Dinh dưỡng', short: 'Ăn uống', icon: 'utensils' },
         { id: 'habits', label: 'Thói quen', short: 'Thói quen', icon: 'droplets' },
         { id: 'wearables', label: 'Phục hồi', short: 'Phục hồi', icon: 'heart-pulse' },
@@ -4196,6 +4208,10 @@
                 <button type="button" onclick="setView('roadmap')" class="h-10 px-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
                   <i data-lucide="milestone" class="w-3.5 h-3.5"></i>
                   <span>Lộ trình 3–6–12T</span>
+                </button>
+                <button type="button" onclick="setView('checkin')" class="h-10 px-4 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                  <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                  <span>Check-in VAS & Form</span>
                 </button>
                 <button type="button" onclick="setView('body')" class="h-10 px-4 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
                   <i data-lucide="ruler" class="w-3.5 h-3.5 text-emerald-500"></i>
@@ -8347,15 +8363,87 @@
         }, 120);
       }
 
-      // 10D. PHÂN HỆ ĐÁNH GIÁ TƯ THẾ (NASM OHSA), SÀNG LỌC PAR-Q+, SỐ ĐO HÌNH THỂ & SQA BENCHMARK TESTS
+      // 10D. PHÂN HỆ ĐÁNH GIÁ TƯ THẾ (NASM OHSA), SÀNG LỌC PAR-Q+, SỐ ĐO HÌNH THỂ, SQA & SO SÁNH TÁI ĐÁNH GIÁ
       function setAssessmentSubTab(tab) {
-        assessmentViewState.subTab = tab === 'benchmarks' ? 'benchmarks' : 'ohsa';
+        assessmentViewState.subTab =
+          tab === 'benchmarks' ? 'benchmarks' : tab === 'reassessment' ? 'reassessment' : 'ohsa';
         renderMainViewport();
       }
 
       function selectBenchmarkMetric(metricId) {
         assessmentViewState.benchmarkMetric = metricId;
         renderMainViewport();
+      }
+
+      function buildDefaultReassessments(client) {
+        const isoDaysAgo = (d) => {
+          const dt = new Date();
+          dt.setDate(dt.getDate() - d);
+          return dt.toISOString().slice(0, 10);
+        };
+        const nameLower = String(client?.name || '').toLowerCase();
+        const w = Number(client?.weight || 65);
+        if (nameLower.includes('loan') || nameLower.includes('hoa') || client?.id === 'c-2') {
+          return [
+            {
+              id: 'ra-demo-loan-1',
+              label: 'Lần 1 — Đánh giá đầu vào',
+              date: isoDaysAgo(42),
+              painVas: 6,
+              ohsaFlags: ['knees_in', 'forward_lean', 'low_back_arch'],
+              parqFlags: ['joint_pain'],
+              rom: { kneeFlexDeg: 108, ankleDfCm: 6.5, shoulderFlexDeg: 158, singleLegSec: 12, plankSec: 25 },
+              weightKg: Number((w + 2.2).toFixed(1)),
+              waistCm: 84.0,
+              benchmarks: { tTest: 15.8, verticalJump: 22, cooper12m: 1480 },
+              notes: 'Đau mặt trước gối phải khi squat > 60° (VAS 6/10), chụm gối phải rõ, thăng bằng 1 chân kém.',
+            },
+            {
+              id: 'ra-demo-loan-2',
+              label: 'Tái đánh giá Sau 6 tuần',
+              date: isoDaysAgo(1),
+              painVas: 2,
+              ohsaFlags: ['forward_lean'],
+              parqFlags: [],
+              rom: { kneeFlexDeg: 128, ankleDfCm: 9.8, shoulderFlexDeg: 170, singleLegSec: 32, plankSec: 55 },
+              weightKg: Number(w.toFixed(1)),
+              waistCm: 79.5,
+              benchmarks: { tTest: 13.6, verticalJump: 27, cooper12m: 1760 },
+              notes: 'Hết hiện tượng chụm gối (Knee Valgus), giảm đau rõ rệt từ 6 xuống 2/10, lên xuống cầu thang ổn định.',
+            },
+          ];
+        }
+        if (nameLower.includes('quân') || nameLower.includes('quan') || client?.id === 'c-1') {
+          return [
+            {
+              id: 'ra-demo-quan-1',
+              label: 'Lần 1 — Đánh giá đầu vào',
+              date: isoDaysAgo(42),
+              painVas: 4,
+              ohsaFlags: ['arms_fall', 'forward_lean', 'feet_turn_out'],
+              parqFlags: ['joint_pain'],
+              rom: { kneeFlexDeg: 126, ankleDfCm: 7.5, shoulderFlexDeg: 152, singleLegSec: 22, plankSec: 50 },
+              weightKg: Number((w - 1.2).toFixed(1)),
+              waistCm: 84.5,
+              benchmarks: { tTest: 11.8, verticalJump: 44, cooper12m: 2320 },
+              notes: 'Căng ngực và lưng xô gây sụp tay khi OHSA, cổ chân phải hạn chế gập mu.',
+            },
+            {
+              id: 'ra-demo-quan-2',
+              label: 'Tái đánh giá Sau 6 tuần',
+              date: isoDaysAgo(1),
+              painVas: 1,
+              ohsaFlags: ['forward_lean'],
+              parqFlags: [],
+              rom: { kneeFlexDeg: 136, ankleDfCm: 10.5, shoulderFlexDeg: 172, singleLegSec: 45, plankSec: 95 },
+              weightKg: Number(w.toFixed(1)),
+              waistCm: 82.0,
+              benchmarks: { tTest: 10.7, verticalJump: 51, cooper12m: 2610 },
+              notes: 'Độ mở vai đạt 172°, hết sụp tay khi Overhead Squat, đau mỏi vai gáy gần như chấm dứt.',
+            },
+          ];
+        }
+        return [];
       }
 
       function ensureClientAssessment(client) {
@@ -8367,6 +8455,9 @@
         if (!Array.isArray(client.assessment.measurements)) client.assessment.measurements = [];
         if (!client.assessment.photos || typeof client.assessment.photos !== 'object') {
           client.assessment.photos = { before: null, after: null };
+        }
+        if (!Array.isArray(client.assessment.reassessments)) {
+          client.assessment.reassessments = buildDefaultReassessments(client);
         }
         if (!Array.isArray(client.benchmarks)) client.benchmarks = [];
         return client.assessment;
@@ -8456,9 +8547,173 @@
         renderMainViewport();
       }
 
+      function normalizeOhsaPhotoAdjust(raw) {
+        const num = (v, def, min, max) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+        };
+        return {
+          zoom: num(raw?.zoom, 100, 100, 220),
+          panX: num(raw?.panX, 0, -45, 45),
+          panY: num(raw?.panY, 0, -45, 45),
+          rotateDeg: num(raw?.rotateDeg, 0, -15, 15),
+          flipX: Boolean(raw?.flipX),
+          brightness: num(raw?.brightness, 100, 70, 140),
+          contrast: num(raw?.contrast, 100, 80, 135),
+          saturate: num(raw?.saturate, 100, 70, 130),
+        };
+      }
+
+      function buildOhsaPhotoStyle(adj) {
+        const a = normalizeOhsaPhotoAdjust(adj);
+        const scale = (a.zoom / 100).toFixed(3);
+        const sx = a.flipX ? -1 : 1;
+        return `transform: translate(${a.panX}%, ${a.panY}%) scale(${scale}) rotate(${a.rotateDeg}deg) scaleX(${sx}); filter: brightness(${a.brightness}%) contrast(${a.contrast}%) saturate(${a.saturate}%); transform-origin: center center;`;
+      }
+
+      function renderOhsaAnatomicalGrid() {
+        const guides = [
+          { top: 14, label: 'Đỉnh đầu' },
+          { top: 27, label: 'Vai' },
+          { top: 47, label: 'Eo' },
+          { top: 58, label: 'Hông' },
+          { top: 78, label: 'Gối' },
+        ];
+        return `
+          <div class="absolute inset-0 pointer-events-none z-10 overflow-hidden">
+            <div class="absolute top-0 bottom-0 left-1/2 -translate-x-px w-px border-l border-dashed border-emerald-400/75"></div>
+            ${guides
+              .map(
+                (g) => `
+                  <div class="absolute left-0 right-0 border-t border-dashed border-cyan-300/65" style="top: ${g.top}%;">
+                    <span class="absolute right-1.5 -top-3.5 px-1 rounded bg-black/55 text-[9px] font-mono text-cyan-200">${g.label}</span>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        `;
+      }
+
       function setPhotoCompareMode(mode) {
-        assessmentViewState.photoCompareMode = mode === 'slider' ? 'slider' : 'side';
+        assessmentViewState.photoCompareMode =
+          mode === 'slider' ? 'slider' : mode === 'ghost' ? 'ghost' : 'side';
         renderMainViewport();
+      }
+
+      function toggleOhsaPhotoGrid() {
+        assessmentViewState.photoGrid = !assessmentViewState.photoGrid;
+        renderMainViewport();
+      }
+
+      function setOhsaPhotoEditSlot(slot) {
+        assessmentViewState.photoEditSlot = slot === 'before' ? 'before' : 'after';
+        renderMainViewport();
+      }
+
+      function liveOhsaGhostOpacity(val) {
+        const pct = Math.max(15, Math.min(85, Number(val) || 50));
+        assessmentViewState.photoGhostOpacity = pct;
+        const el = document.getElementById('ohsa-ba-ghost-after');
+        if (el) el.style.opacity = (pct / 100).toFixed(2);
+        const lbl = document.getElementById('ohsa-ghost-val');
+        if (lbl) lbl.textContent = `${pct}%`;
+      }
+
+      function liveOhsaPhotoAdjust(field, val) {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        const slot = assessmentViewState.photoEditSlot === 'before' ? 'before' : 'after';
+        if (!a.photos?.[slot]) return;
+        a.photos[slot].adjust = normalizeOhsaPhotoAdjust({
+          ...(a.photos[slot].adjust || {}),
+          [field]: Number(val),
+        });
+        const suffix = field === 'rotateDeg' ? '°' : '%';
+        const vEl = document.getElementById(`ohsa-adj-val-${field}`);
+        if (vEl) vEl.textContent = `${a.photos[slot].adjust[field]}${suffix}`;
+        const imgs = document.querySelectorAll(`img[data-ohsa-ba-img="${slot}"]`);
+        imgs.forEach((img) => {
+          const extra =
+            img.id === 'ohsa-ba-ghost-after'
+              ? ` opacity: ${((assessmentViewState.photoGhostOpacity || 50) / 100).toFixed(2)};`
+              : '';
+          img.style.cssText = buildOhsaPhotoStyle(a.photos[slot].adjust) + extra;
+        });
+      }
+
+      function commitOhsaPhotoAdjust() {
+        saveState();
+      }
+
+      function toggleOhsaPhotoFlip() {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        const slot = assessmentViewState.photoEditSlot === 'before' ? 'before' : 'after';
+        if (!a.photos?.[slot]) return;
+        const curr = normalizeOhsaPhotoAdjust(a.photos[slot].adjust);
+        a.photos[slot].adjust = { ...curr, flipX: !curr.flipX };
+        saveState();
+        renderMainViewport();
+      }
+
+      function syncOhsaPhotoLighting() {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        if (!a.photos?.before || !a.photos?.after) {
+          showToast('Cần đủ 2 ảnh Trước và Sau để đồng bộ ánh sáng.', 'warning');
+          return;
+        }
+        const dstSlot = assessmentViewState.photoEditSlot === 'before' ? 'before' : 'after';
+        const srcSlot = dstSlot === 'before' ? 'after' : 'before';
+        const srcAdj = normalizeOhsaPhotoAdjust(a.photos[srcSlot].adjust);
+        const dstAdj = normalizeOhsaPhotoAdjust(a.photos[dstSlot].adjust);
+        a.photos[dstSlot].adjust = {
+          ...dstAdj,
+          brightness: srcAdj.brightness,
+          contrast: srcAdj.contrast,
+          saturate: srcAdj.saturate,
+        };
+        saveState();
+        showToast('Đã đồng bộ độ sáng, tương phản và màu da theo bức ảnh đối chiếu.');
+        renderMainViewport();
+      }
+
+      function resetOhsaPhotoAdjust() {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        const slot = assessmentViewState.photoEditSlot === 'before' ? 'before' : 'after';
+        if (!a.photos?.[slot]) return;
+        a.photos[slot].adjust = normalizeOhsaPhotoAdjust({});
+        saveState();
+        showToast(`Đã đặt lại khung & ánh sáng gốc cho ảnh ${slot === 'before' ? 'Trước' : 'Sau'}.`);
+        renderMainViewport();
+      }
+
+      function exportOhsaCompositePng() {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        if (!a.photos?.before || !a.photos?.after) {
+          showToast('Cần tải đủ ảnh Trước (Before) và Sau (After) để xuất ảnh ghép PNG.', 'warning');
+          return;
+        }
+        if (window.KNBody && typeof window.KNBody.exportRawComposite === 'function') {
+          window.KNBody.exportRawComposite({
+            left: {
+              dataUrl: a.photos.before.dataUrl,
+              caption: a.photos.before.date || 'Trước',
+              adjust: a.photos.before.adjust,
+            },
+            right: {
+              dataUrl: a.photos.after.dataUrl,
+              caption: a.photos.after.date || 'Sau',
+              adjust: a.photos.after.adjust,
+            },
+            clientName: client.name,
+          });
+        } else {
+          showToast('Bộ xuất ảnh ghép đang khởi tạo, vui lòng thử lại sau 1 giây.', 'warning');
+        }
       }
 
       function updatePhotoCompareSlider(val) {
@@ -8477,7 +8732,7 @@
         reader.onload = (ev) => {
           const img = new Image();
           img.onload = () => {
-            const maxDim = 600;
+            const maxDim = 720;
             let w = img.width;
             let h = img.height;
             if (w > maxDim || h > maxDim) {
@@ -8494,11 +8749,17 @@
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, w, h);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
             const approxKb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
             const client = getActiveClient();
             const a = ensureClientAssessment(client);
-            a.photos[slot] = { dataUrl, date: getTodayISO(), sizeKb: approxKb };
+            a.photos[slot] = {
+              dataUrl,
+              date: getTodayISO(),
+              sizeKb: approxKb,
+              adjust: normalizeOhsaPhotoAdjust({}),
+            };
+            assessmentViewState.photoEditSlot = slot;
             saveState();
             showToast(`Đã nén gọn ảnh ${slot === 'before' ? 'Trước (Before)' : 'Sau (After)'} còn ~${approxKb} KB và lưu an toàn.`);
             renderMainViewport();
@@ -8515,6 +8776,159 @@
         saveState();
         showToast(`Đã gỡ ảnh ${slot === 'before' ? 'Trước' : 'Sau'}.`);
         renderMainViewport();
+      }
+
+      function setReassessCompareSlot(side, snapId) {
+        if (side === 'left') assessmentViewState.reassessLeftId = snapId;
+        else assessmentViewState.reassessRightId = snapId;
+        renderMainViewport();
+      }
+
+      function handleSaveReassessmentSnapshot(e) {
+        e.preventDefault();
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        const readStr = (id) => String(document.getElementById(id)?.value || '').trim();
+        const readOptNum = (id) => {
+          const raw = document.getElementById(id)?.value;
+          if (raw === '' || raw === undefined || raw === null) return null;
+          const v = parseFloat(raw);
+          return Number.isFinite(v) ? Number(v.toFixed(1)) : null;
+        };
+
+        const latestBenchmarks = {};
+        BENCHMARK_METRICS.forEach((m) => {
+          const rows = (client.benchmarks || [])
+            .filter((b) => b.metric === m.id)
+            .sort((x, y) => String(x.date).localeCompare(String(y.date)));
+          if (rows.length) latestBenchmarks[m.id] = rows[rows.length - 1].value;
+        });
+
+        const snap = {
+          id: 'ra-' + Date.now(),
+          label: readStr('ra-label') || `Lần ${a.reassessments.length + 1} — Tái đánh giá`,
+          date: readStr('ra-date') || getTodayISO(),
+          painVas: Math.max(0, Math.min(10, Number(readStr('ra-vas')) || 0)),
+          ohsaFlags: [...(a.ohsaFlags || [])],
+          parqFlags: [...(a.parqFlags || [])],
+          rom: {
+            kneeFlexDeg: readOptNum('ra-knee-flex'),
+            ankleDfCm: readOptNum('ra-ankle-df'),
+            shoulderFlexDeg: readOptNum('ra-shoulder-flex'),
+            singleLegSec: readOptNum('ra-single-leg'),
+            plankSec: readOptNum('ra-plank'),
+          },
+          weightKg: readOptNum('ra-weight') ?? Number(client.weight || 0),
+          waistCm: readOptNum('ra-waist'),
+          benchmarks: latestBenchmarks,
+          notes: readStr('ra-notes'),
+        };
+
+        a.reassessments.push(snap);
+        a.reassessments.sort((x, y) => String(x.date).localeCompare(String(y.date)));
+        if (a.reassessments.length >= 2) {
+          assessmentViewState.reassessLeftId = a.reassessments[0].id;
+          assessmentViewState.reassessRightId = snap.id;
+        }
+        saveState();
+        showToast(`Đã lưu mốc "${snap.label}" (${snap.date}) để so sánh tái đánh giá lâm sàng.`);
+        renderMainViewport();
+      }
+
+      function deleteReassessmentSnapshot(id) {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        a.reassessments = a.reassessments.filter((r) => r.id !== id);
+        if (assessmentViewState.reassessLeftId === id) assessmentViewState.reassessLeftId = null;
+        if (assessmentViewState.reassessRightId === id) assessmentViewState.reassessRightId = null;
+        saveState();
+        showToast('Đã xóa mốc tái đánh giá.');
+        renderMainViewport();
+      }
+
+      function computeElapsedWeeksLabel(dateA, dateB) {
+        if (!dateA || !dateB) return 'Chưa xác định khoảng thời gian';
+        const dA = new Date(dateA);
+        const dB = new Date(dateB);
+        const diffDays = Math.round((dB - dA) / (1000 * 60 * 60 * 24));
+        if (!Number.isFinite(diffDays) || diffDays <= 0) return 'Cùng ngày / Đảo ngược mốc';
+        const weeks = Math.round((diffDays / 7) * 10) / 10;
+        return weeks >= 1 ? `Sau ${weeks} tuần (${diffDays} ngày)` : `Sau ${diffDays} ngày`;
+      }
+
+      function printReassessmentReport() {
+        const client = getActiveClient();
+        const a = ensureClientAssessment(client);
+        const snaps = [...(a.reassessments || [])].sort((x, y) => String(x.date).localeCompare(String(y.date)));
+        const snapA = snaps.find((s) => s.id === assessmentViewState.reassessLeftId) || snaps[0];
+        const snapB = snaps.find((s) => s.id === assessmentViewState.reassessRightId) || snaps[snaps.length - 1];
+        if (!snapA || !snapB) {
+          showToast('Cần tối thiểu 1 mốc đánh giá để in báo cáo.', 'warning');
+          return;
+        }
+        const sheet = document.getElementById('print-report-sheet');
+        if (!sheet) return;
+        const elapsed = computeElapsedWeeksLabel(snapA.date, snapB.date);
+        const resolvedFlags = (snapA.ohsaFlags || []).filter((f) => !(snapB.ohsaFlags || []).includes(f));
+        const rows = [
+          { label: 'Điểm đau khớp VAS (0–10)', a: snapA.painVas, b: snapB.painVas, unit: '/10', lower: true },
+          { label: 'Số lỗi bù trừ NASM OHSA', a: (snapA.ohsaFlags || []).length, b: (snapB.ohsaFlags || []).length, unit: 'lỗi', lower: true },
+          { label: 'Biên độ gập gối (ROM)', a: snapA.rom?.kneeFlexDeg, b: snapB.rom?.kneeFlexDeg, unit: '°', lower: false },
+          { label: 'Gập mu cổ chân (Knee-to-Wall)', a: snapA.rom?.ankleDfCm, b: snapB.rom?.ankleDfCm, unit: 'cm', lower: false },
+          { label: 'Biên độ gập vai qua đầu', a: snapA.rom?.shoulderFlexDeg, b: snapB.rom?.shoulderFlexDeg, unit: '°', lower: false },
+          { label: 'Thăng bằng 1 chân', a: snapA.rom?.singleLegSec, b: snapB.rom?.singleLegSec, unit: 'giây', lower: false },
+          { label: 'Plank kiểm soát cột sống', a: snapA.rom?.plankSec, b: snapB.rom?.plankSec, unit: 'giây', lower: false },
+          { label: 'Cân nặng', a: snapA.weightKg, b: snapB.weightKg, unit: 'kg', lower: true },
+          { label: 'Vòng eo', a: snapA.waistCm, b: snapB.waistCm, unit: 'cm', lower: true },
+        ];
+        sheet.innerHTML = `
+          <div style="font-family: Inter, system-ui, sans-serif; color:#09090b; padding:24px; max-width:820px; margin:0 auto;">
+            <div style="display:flex; justify-content:space-between; border-bottom:2px solid #10b981; padding-bottom:10px; margin-bottom:16px;">
+              <div>
+                <div style="font-size:11px; color:#059669; font-weight:700; text-transform:uppercase;">${esc(appState.coachProfile?.brandName || 'KN Smart Coaching')} · Báo cáo Tái đánh giá Lâm sàng</div>
+                <h1 style="font-size:20px; font-weight:800; margin:4px 0 0;">${esc(client.name)}</h1>
+              </div>
+              <div style="text-align:right; font-size:11px; color:#52525b;">
+                <div><strong>${esc(elapsed)}</strong></div>
+                <div>${esc(snapA.date)} → ${esc(snapB.date)}</div>
+              </div>
+            </div>
+            <div style="margin-bottom:14px; font-size:12px;">
+              <strong>So sánh:</strong> ${esc(snapA.label)} <em>vs</em> ${esc(snapB.label)} · <strong>Lỗi OHSA đã khắc phục:</strong> ${resolvedFlags.length}/${(snapA.ohsaFlags || []).length}
+            </div>
+            <table style="width:100%; border-collapse:collapse; font-size:11.5px;">
+              <thead>
+                <tr style="background:#f4f4f5; text-align:left;">
+                  <th style="padding:8px; border:1px solid #e4e4e7;">Chỉ số Lâm sàng / Chức năng</th>
+                  <th style="padding:8px; border:1px solid #e4e4e7;">${esc(snapA.label)}</th>
+                  <th style="padding:8px; border:1px solid #e4e4e7;">${esc(snapB.label)}</th>
+                  <th style="padding:8px; border:1px solid #e4e4e7;">Thay đổi (Δ)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows
+                  .map((r) => {
+                    const has = r.a !== null && r.a !== undefined && r.b !== null && r.b !== undefined;
+                    const delta = has ? Number((Number(r.b) - Number(r.a)).toFixed(1)) : null;
+                    const good = delta !== null ? (r.lower ? delta < 0 : delta > 0) : false;
+                    return `
+                      <tr>
+                        <td style="padding:7px 8px; border:1px solid #e4e4e7; font-weight:600;">${esc(r.label)}</td>
+                        <td style="padding:7px 8px; border:1px solid #e4e4e7; font-family:monospace;">${r.a ?? '--'} ${r.a !== null && r.a !== undefined ? r.unit : ''}</td>
+                        <td style="padding:7px 8px; border:1px solid #e4e4e7; font-family:monospace; font-weight:700;">${r.b ?? '--'} ${r.b !== null && r.b !== undefined ? r.unit : ''}</td>
+                        <td style="padding:7px 8px; border:1px solid #e4e4e7; font-family:monospace; font-weight:700; color:${delta === 0 || delta === null ? '#71717a' : good ? '#059669' : '#d97706'};">
+                          ${delta !== null ? `${delta > 0 ? '+' : ''}${delta} ${r.unit}` : '--'}
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+            ${snapB.notes ? `<div style="margin-top:14px; padding:10px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; font-size:11.5px;"><strong>Kết luận Tái đánh giá:</strong> ${esc(snapB.notes)}</div>` : ''}
+          </div>
+        `;
+        window.print();
       }
 
       function handleAddBenchmarkRecord(e) {
@@ -8556,7 +8970,9 @@
 
       function renderAssessmentView(client) {
         const a = ensureClientAssessment(client);
-        const isBench = assessmentViewState.subTab === 'benchmarks';
+        const subTab = assessmentViewState.subTab || 'ohsa';
+        const isBench = subTab === 'benchmarks';
+        const isReassess = subTab === 'reassessment';
 
         const measurements = [...a.measurements].sort((x, y) => String(x.date).localeCompare(String(y.date)));
         const firstM = measurements[0] || null;
@@ -8568,6 +8984,7 @@
 
         const activeOhsaItems = NASM_OHSA_COMPENSATIONS.filter((c) => a.ohsaFlags.includes(c.id));
         const activeParqItems = PARQ_FLAGS.filter((f) => a.parqFlags.includes(f.id));
+        const reassessList = [...(a.reassessments || [])].sort((x, y) => String(x.date).localeCompare(String(y.date)));
 
         const selectedMetricId = assessmentViewState.benchmarkMetric || 'tTest';
         const selectedMetricSpec = BENCHMARK_METRICS.find((m) => m.id === selectedMetricId) || BENCHMARK_METRICS[0];
@@ -8617,21 +9034,45 @@
           `;
         }).join('');
 
+        // Re-assessment comparison preparation
+        const snapA = reassessList.find((s) => s.id === assessmentViewState.reassessLeftId) || reassessList[0] || null;
+        const snapB =
+          reassessList.find((s) => s.id === assessmentViewState.reassessRightId) ||
+          (reassessList.length >= 2 ? reassessList[reassessList.length - 1] : reassessList[0] || null);
+        const elapsedLabel = snapA && snapB ? computeElapsedWeeksLabel(snapA.date, snapB.date) : '';
+        const resolvedOhsa = snapA && snapB ? (snapA.ohsaFlags || []).filter((id) => !(snapB.ohsaFlags || []).includes(id)) : [];
+        const latestCheckinVas = client.checkins?.entries?.length
+          ? client.checkins.entries[client.checkins.entries.length - 1].painVas
+          : snapB?.painVas ?? 2;
+
+        // Photo alignment helpers for OHSA & SQA Before/After studio
+        const beforeAdj = normalizeOhsaPhotoAdjust(a.photos?.before?.adjust);
+        const afterAdj = normalizeOhsaPhotoAdjust(a.photos?.after?.adjust);
+        const activePhotoSlot =
+          assessmentViewState.photoEditSlot === 'before' && a.photos?.before
+            ? 'before'
+            : a.photos?.after
+              ? 'after'
+              : 'before';
+        const activePhotoObj = a.photos?.[activePhotoSlot] || null;
+        const activePhotoAdj = activePhotoSlot === 'before' ? beforeAdj : afterAdj;
+        const ohsaGridHtml = assessmentViewState.photoGrid ? renderOhsaAnatomicalGrid() : '';
+
         return `
           <div class="space-y-6">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
-                <h2 class="text-2xl font-bold tracking-tight">Đánh giá Tư thế (NASM OHSA) & Kiểm tra SQA</h2>
+                <h2 class="text-2xl font-bold tracking-tight">Đánh giá Tư thế (NASM OHSA), SQA & Tái đánh giá</h2>
                 <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Hồ sơ đánh giá vận động, sàng lọc chấn thương PAR-Q+, hình thể và các bài test tốc độ — linh hoạt của <strong>${esc(client.name)}</strong>.
+                  Hồ sơ đánh giá vận động, sàng lọc PAR-Q+, hình thể, bài test SQA và so sánh tái đánh giá lâm sàng của <strong>${esc(client.name)}</strong>.
                 </p>
               </div>
-              <div class="inline-flex p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 self-start">
+              <div class="inline-flex flex-wrap p-1 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 self-start gap-1">
                 <button
                   type="button"
                   onclick="setAssessmentSubTab('ohsa')"
                   class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                    !isBench
+                    !isBench && !isReassess
                       ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
                       : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
                   }"
@@ -8649,11 +9090,22 @@
                 >
                   Kiểm tra SQA & Thể lực
                 </button>
+                <button
+                  type="button"
+                  onclick="setAssessmentSubTab('reassessment')"
+                  class="px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    isReassess
+                      ? 'bg-emerald-500 text-zinc-950 font-bold shadow-sm'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100'
+                  }"
+                >
+                  So sánh Tái đánh giá (${reassessList.length})
+                </button>
               </div>
             </div>
 
             ${
-              !isBench
+              !isBench && !isReassess
                 ? `
                   <!-- KPI 4 Cột -->
                   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -8957,27 +9409,39 @@
                     </div>
                   </div>
 
-                  <!-- Ảnh So sánh Trước / Sau (Song song + Thanh kéo Slider) -->
+                  <!-- Ảnh So sánh Trước / Sau (Căn chỉnh khung hình + Chỉnh sáng + Chồng mờ + Lưới giải phẫu + Xuất PNG) -->
                   <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4">
-                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
-                        <h3 class="text-sm font-bold">Ảnh So sánh Tiến độ Hình thể (Before / After)</h3>
-                        <p class="text-xs text-zinc-500 mt-0.5">Ảnh tự động nén siêu nhẹ (~35–55 KB/ảnh), lưu trong <strong>IndexedDB</strong> & tự đồng bộ ra file trên ổ cứng laptop mà không làm nặng máy.</p>
+                        <h3 class="text-sm font-bold">Ảnh So sánh & Căn chỉnh Tiến độ Hình thể (Before / After Sync)</h3>
+                        <p class="text-xs text-zinc-500 mt-0.5">Hỗ trợ lưới gióng trục giải phẫu, chế độ chồng mờ căn khớp, zoom/dịch chuyển/xoay góc, cân bằng ánh sáng và xuất ảnh ghép PNG.</p>
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
                         ${
                           a.photos?.before && a.photos?.after
                             ? `<div class="inline-flex p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950 text-[11px] font-semibold">
-                                <button type="button" onclick="setPhotoCompareMode('side')" class="px-2.5 py-1.5 rounded-md ${assessmentViewState.photoCompareMode !== 'slider' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm' : 'text-zinc-500'}">Song song</button>
-                                <button type="button" onclick="setPhotoCompareMode('slider')" class="px-2.5 py-1.5 rounded-md ${assessmentViewState.photoCompareMode === 'slider' ? 'bg-emerald-500 text-zinc-950 font-bold' : 'text-zinc-500'}">Thanh kéo so sánh</button>
+                                <button type="button" onclick="setPhotoCompareMode('side')" class="px-2.5 py-1.5 rounded-md ${assessmentViewState.photoCompareMode === 'side' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm' : 'text-zinc-500'}">Song song</button>
+                                <button type="button" onclick="setPhotoCompareMode('slider')" class="px-2.5 py-1.5 rounded-md ${assessmentViewState.photoCompareMode === 'slider' ? 'bg-emerald-500 text-zinc-950 font-bold' : 'text-zinc-500'}">Thanh kéo</button>
+                                <button type="button" onclick="setPhotoCompareMode('ghost')" class="px-2.5 py-1.5 rounded-md ${assessmentViewState.photoCompareMode === 'ghost' ? 'bg-cyan-500 text-zinc-950 font-bold' : 'text-zinc-500'}">Chồng mờ căn khớp</button>
                               </div>`
                             : ''
                         }
+                        ${
+                          a.photos?.before || a.photos?.after
+                            ? `<button type="button" onclick="toggleOhsaPhotoGrid()" class="h-8 px-3 rounded-lg border text-xs font-semibold ${assessmentViewState.photoGrid ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300' : 'border-zinc-300 dark:border-zinc-700 text-zinc-500'}">
+                                Lưới gióng trục
+                              </button>`
+                            : ''
+                        }
+                        ${
+                          a.photos?.before && a.photos?.after
+                            ? `<button type="button" onclick="exportOhsaCompositePng()" class="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-zinc-950 text-xs font-bold">
+                                Tải ảnh ghép PNG
+                              </button>`
+                            : ''
+                        }
                         <button type="button" onclick="setView('reports')" class="h-8 px-3 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/25">
-                          Đưa vào Báo cáo PDF & Zalo →
-                        </button>
-                        <button type="button" onclick="setView('storage')" class="h-8 px-3 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                          Lưu lên Laptop
+                          Đưa vào PDF & Zalo →
                         </button>
                       </div>
                     </div>
@@ -8987,75 +9451,169 @@
                         ? `
                           <div class="max-w-lg mx-auto space-y-3">
                             <div class="relative aspect-[4/5] w-full rounded-xl overflow-hidden bg-zinc-950 border border-zinc-200 dark:border-zinc-800 select-none">
-                              <img src="${a.photos.after.dataUrl}" alt="After" class="absolute inset-0 w-full h-full object-contain" />
-                              <img
-                                id="ba-slider-before-clip"
-                                src="${a.photos.before.dataUrl}"
-                                alt="Before"
-                                class="absolute inset-0 w-full h-full object-contain"
-                                style="clip-path: inset(0 ${100 - (assessmentViewState.compareSliderPct || 50)}% 0 0);"
-                              />
-                              <div
-                                id="ba-slider-divider"
-                                class="absolute top-0 bottom-0 w-0.5 bg-emerald-400 pointer-events-none"
-                                style="left: ${assessmentViewState.compareSliderPct || 50}%;"
-                              ></div>
-                              <span class="absolute top-3 left-3 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono font-bold">TRƯỚC · ${esc(a.photos.before.date)}</span>
-                              <span class="absolute top-3 right-3 px-2 py-0.5 rounded bg-emerald-500 text-zinc-950 text-[10px] font-mono font-bold">SAU · ${esc(a.photos.after.date)}</span>
+                              <img data-ohsa-ba-img="after" src="${a.photos.after.dataUrl}" alt="After" class="absolute inset-0 w-full h-full object-contain" style="${buildOhsaPhotoStyle(afterAdj)}" />
+                              <div id="ba-slider-before-clip" class="absolute inset-0 overflow-hidden" style="clip-path: inset(0 ${100 - (assessmentViewState.compareSliderPct || 50)}% 0 0);">
+                                <img data-ohsa-ba-img="before" src="${a.photos.before.dataUrl}" alt="Before" class="w-full h-full object-contain" style="${buildOhsaPhotoStyle(beforeAdj)}" />
+                              </div>
+                              ${ohsaGridHtml}
+                              <div id="ba-slider-divider" class="absolute top-0 bottom-0 w-0.5 bg-emerald-400 pointer-events-none z-20" style="left: ${assessmentViewState.compareSliderPct || 50}%;"></div>
+                              <span class="absolute top-3 left-3 z-20 px-2 py-0.5 rounded bg-black/75 text-white text-[10px] font-mono font-bold">TRƯỚC · ${esc(a.photos.before.date)}</span>
+                              <span class="absolute top-3 right-3 z-20 px-2 py-0.5 rounded bg-emerald-500 text-zinc-950 text-[10px] font-mono font-bold">SAU · ${esc(a.photos.after.date)}</span>
                             </div>
                             <div class="flex items-center gap-3 text-xs">
                               <span class="font-mono text-zinc-500 shrink-0">Trước</span>
-                              <input
-                                type="range"
-                                min="5"
-                                max="95"
-                                value="${assessmentViewState.compareSliderPct || 50}"
-                                oninput="updatePhotoCompareSlider(this.value)"
-                                class="w-full accent-emerald-500 cursor-ew-resize"
-                              />
+                              <input type="range" min="5" max="95" value="${assessmentViewState.compareSliderPct || 50}" oninput="updatePhotoCompareSlider(this.value)" class="w-full accent-emerald-500 cursor-ew-resize" />
                               <span class="font-mono text-emerald-500 font-bold shrink-0">Sau</span>
                             </div>
                           </div>
                         `
-                        : `
-                          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                            ${['before', 'after']
-                              .map((slot) => {
-                                const photo = a.photos?.[slot] || null;
-                                const label = slot === 'before' ? 'Ảnh Đầu vào (Before)' : 'Ảnh Hiện tại (After)';
-                                return `
-                                  <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 flex flex-col gap-3">
-                                    <div class="flex items-center justify-between gap-2">
-                                      <span class="text-xs font-bold">${label}</span>
-                                      <div class="flex items-center gap-2">
-                                        ${photo ? `<span class="text-[11px] font-mono text-zinc-500">${esc(photo.date)}${photo.sizeKb ? ` · ~${photo.sizeKb}KB` : ''}</span>` : ''}
-                                        ${
-                                          photo
-                                            ? `<button type="button" onclick="removeProgressPhoto('${slot}')" class="text-xs text-red-500 hover:underline font-medium">Gỡ ảnh</button>`
-                                            : ''
-                                        }
+                        : assessmentViewState.photoCompareMode === 'ghost' && a.photos?.before && a.photos?.after
+                          ? `
+                            <div class="max-w-lg mx-auto space-y-3">
+                              <div class="relative aspect-[4/5] w-full rounded-xl overflow-hidden bg-zinc-950 border border-cyan-500/40 select-none">
+                                <img data-ohsa-ba-img="before" src="${a.photos.before.dataUrl}" alt="Before" class="absolute inset-0 w-full h-full object-contain" style="${buildOhsaPhotoStyle(beforeAdj)}" />
+                                <img id="ohsa-ba-ghost-after" data-ohsa-ba-img="after" src="${a.photos.after.dataUrl}" alt="After" class="absolute inset-0 w-full h-full object-contain" style="${buildOhsaPhotoStyle(afterAdj)} opacity: ${((assessmentViewState.photoGhostOpacity || 50) / 100).toFixed(2)};" />
+                                ${ohsaGridHtml}
+                                <span class="absolute top-3 left-3 z-20 px-2.5 py-0.5 rounded bg-cyan-950/85 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono font-bold">
+                                  CHỒNG MỜ CĂN KHỚP · Ảnh Sau <span id="ohsa-ghost-val">${assessmentViewState.photoGhostOpacity || 50}%</span>
+                                </span>
+                              </div>
+                              <div class="flex items-center gap-3 text-xs">
+                                <span class="font-mono text-zinc-500 shrink-0">Ảnh Trước</span>
+                                <input type="range" min="15" max="85" value="${assessmentViewState.photoGhostOpacity || 50}" oninput="liveOhsaGhostOpacity(this.value)" class="w-full accent-cyan-500 cursor-ew-resize" />
+                                <span class="font-mono text-cyan-500 font-bold shrink-0">Ảnh Sau</span>
+                              </div>
+                            </div>
+                          `
+                          : `
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                              ${['before', 'after']
+                                .map((slot) => {
+                                  const photo = a.photos?.[slot] || null;
+                                  const adj = slot === 'before' ? beforeAdj : afterAdj;
+                                  const label = slot === 'before' ? 'Ảnh Đầu vào (Before)' : 'Ảnh Hiện tại (After)';
+                                  const isEditing = activePhotoSlot === slot && Boolean(photo);
+                                  return `
+                                    <div class="rounded-xl border ${isEditing ? 'border-emerald-500/60' : 'border-zinc-200 dark:border-zinc-800'} bg-zinc-50 dark:bg-zinc-950/60 p-4 flex flex-col gap-3">
+                                      <div class="flex items-center justify-between gap-2">
+                                        <span class="text-xs font-bold">${label}</span>
+                                        <div class="flex items-center gap-2">
+                                          ${photo ? `<span class="text-[11px] font-mono text-zinc-500">${esc(photo.date)}${photo.sizeKb ? ` · ~${photo.sizeKb}KB` : ''}</span>` : ''}
+                                          ${
+                                            photo
+                                              ? `<label class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-medium cursor-pointer">
+                                                  Đổi ảnh
+                                                  <input type="file" accept="image/*" onchange="handleProgressPhotoUpload(event, '${slot}')" class="hidden" />
+                                                </label>
+                                                <button type="button" onclick="removeProgressPhoto('${slot}')" class="text-xs text-red-500 hover:underline font-medium">Gỡ</button>`
+                                              : ''
+                                          }
+                                        </div>
                                       </div>
+                                      ${
+                                        photo
+                                          ? `<div onclick="setOhsaPhotoEditSlot('${slot}')" class="relative aspect-[4/5] max-h-96 w-full rounded-lg overflow-hidden bg-zinc-950 flex items-center justify-center cursor-pointer">
+                                              <img data-ohsa-ba-img="${slot}" src="${photo.dataUrl}" alt="${label}" class="w-full h-full object-contain" style="${buildOhsaPhotoStyle(adj)}" />
+                                              ${ohsaGridHtml}
+                                            </div>`
+                                          : `<label class="aspect-[4/5] max-h-64 w-full rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 flex flex-col items-center justify-center gap-2 cursor-pointer text-zinc-500 hover:text-emerald-500 transition-colors">
+                                              <i data-lucide="camera" class="w-6 h-6"></i>
+                                              <span class="text-xs font-semibold">Tải lên ${label}</span>
+                                              <span class="text-[11px] text-zinc-400">JPG / PNG · Tự động nén nhẹ</span>
+                                              <input type="file" accept="image/*" onchange="handleProgressPhotoUpload(event, '${slot}')" class="hidden" />
+                                            </label>`
+                                      }
                                     </div>
-                                    ${
-                                      photo
-                                        ? `<div class="aspect-[4/5] max-h-80 w-full rounded-lg overflow-hidden bg-zinc-900 flex items-center justify-center"><img src="${photo.dataUrl}" alt="${label}" class="w-full h-full object-contain" /></div>`
-                                        : `<label class="aspect-[4/5] max-h-64 w-full rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 flex flex-col items-center justify-center gap-2 cursor-pointer text-zinc-500 hover:text-emerald-500 transition-colors">
-                                            <i data-lucide="camera" class="w-6 h-6"></i>
-                                            <span class="text-xs font-semibold">Tải lên ${label}</span>
-                                            <span class="text-[11px] text-zinc-400">JPG / PNG · Tự động nén siêu nhẹ (~45 KB)</span>
-                                            <input type="file" accept="image/*" onchange="handleProgressPhotoUpload(event, '${slot}')" class="hidden" />
-                                          </label>`
-                                    }
-                                  </div>
-                                `;
-                              })
-                              .join('')}
+                                  `;
+                                })
+                                .join('')}
+                            </div>
+                          `
+                    }
+
+                    ${
+                      activePhotoObj
+                        ? `
+                          <!-- Bộ công cụ Căn chỉnh & Chỉnh sửa đồng bộ 2 bức hình -->
+                          <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/70 p-4 space-y-3.5 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-200/80 dark:border-zinc-800">
+                              <div class="flex items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Căn chỉnh & Đồng bộ ảnh:</span>
+                                <div class="inline-flex p-0.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800">
+                                  <button type="button" onclick="setOhsaPhotoEditSlot('before')" ${!a.photos?.before ? 'disabled' : ''} class="px-2.5 py-1 rounded-md text-[11px] font-semibold ${activePhotoSlot === 'before' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm' : 'text-zinc-500'} disabled:opacity-40">Ảnh Trước</button>
+                                  <button type="button" onclick="setOhsaPhotoEditSlot('after')" ${!a.photos?.after ? 'disabled' : ''} class="px-2.5 py-1 rounded-md text-[11px] font-semibold ${activePhotoSlot === 'after' ? 'bg-emerald-500 text-zinc-950 font-bold shadow-sm' : 'text-zinc-500'} disabled:opacity-40">Ảnh Sau</button>
+                                </div>
+                              </div>
+                              <div class="flex flex-wrap items-center gap-1.5">
+                                <button type="button" onclick="toggleOhsaPhotoFlip()" class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${activePhotoAdj.flipX ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'}">Lật ngang gương</button>
+                                ${
+                                  a.photos?.before && a.photos?.after
+                                    ? `<button type="button" onclick="syncOhsaPhotoLighting()" class="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800">Khớp ánh sáng từ ảnh kia</button>`
+                                    : ''
+                                }
+                                <button type="button" onclick="resetOhsaPhotoAdjust()" class="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Đặt lại gốc</button>
+                              </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 gap-y-2.5">
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Phóng to (Zoom)</span>
+                                  <span id="ohsa-adj-val-zoom" class="font-mono font-bold">${activePhotoAdj.zoom}%</span>
+                                </div>
+                                <input type="range" min="100" max="220" step="1" value="${activePhotoAdj.zoom}" oninput="liveOhsaPhotoAdjust('zoom', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-emerald-500" />
+                              </div>
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Xoay thẳng trục</span>
+                                  <span id="ohsa-adj-val-rotateDeg" class="font-mono font-bold">${activePhotoAdj.rotateDeg}°</span>
+                                </div>
+                                <input type="range" min="-15" max="15" step="0.5" value="${activePhotoAdj.rotateDeg}" oninput="liveOhsaPhotoAdjust('rotateDeg', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-emerald-500" />
+                              </div>
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Dịch trái / phải (X)</span>
+                                  <span id="ohsa-adj-val-panX" class="font-mono font-bold">${activePhotoAdj.panX}%</span>
+                                </div>
+                                <input type="range" min="-40" max="40" step="1" value="${activePhotoAdj.panX}" oninput="liveOhsaPhotoAdjust('panX', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-emerald-500" />
+                              </div>
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Dịch lên / xuống (Y)</span>
+                                  <span id="ohsa-adj-val-panY" class="font-mono font-bold">${activePhotoAdj.panY}%</span>
+                                </div>
+                                <input type="range" min="-40" max="40" step="1" value="${activePhotoAdj.panY}" oninput="liveOhsaPhotoAdjust('panY', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-emerald-500" />
+                              </div>
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Độ sáng</span>
+                                  <span id="ohsa-adj-val-brightness" class="font-mono font-bold">${activePhotoAdj.brightness}%</span>
+                                </div>
+                                <input type="range" min="70" max="140" step="1" value="${activePhotoAdj.brightness}" oninput="liveOhsaPhotoAdjust('brightness', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-amber-500" />
+                              </div>
+                              <div>
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Tương phản</span>
+                                  <span id="ohsa-adj-val-contrast" class="font-mono font-bold">${activePhotoAdj.contrast}%</span>
+                                </div>
+                                <input type="range" min="80" max="135" step="1" value="${activePhotoAdj.contrast}" oninput="liveOhsaPhotoAdjust('contrast', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-amber-500" />
+                              </div>
+                              <div class="sm:col-span-2">
+                                <div class="flex justify-between text-[11px] mb-1">
+                                  <span class="text-zinc-500">Cân bằng màu da / bão hòa (Saturate)</span>
+                                  <span id="ohsa-adj-val-saturate" class="font-mono font-bold">${activePhotoAdj.saturate}%</span>
+                                </div>
+                                <input type="range" min="70" max="130" step="1" value="${activePhotoAdj.saturate}" oninput="liveOhsaPhotoAdjust('saturate', this.value)" onchange="commitOhsaPhotoAdjust()" class="w-full accent-amber-500" />
+                              </div>
+                            </div>
                           </div>
                         `
+                        : ''
                     }
                   </div>
                 `
-                : `
+                : isBench
+                  ? `
                   <!-- SUB-TAB 2: BẢNG KIỂM TRA HIỆU SUẤT SQA & THỂ LỰC -->
                   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     ${benchmarkCardsHtml}
@@ -9156,6 +9714,265 @@
                     }
                   </div>
                 `
+                  : `
+                    <!-- SUB-TAB 3: SO SÁNH TÁI ĐÁNH GIÁ LÂM SÀNG (LẦN 1 VS SAU X TUẦN) -->
+                    <div class="space-y-6">
+                      <!-- Thanh chọn 2 mốc so sánh + In báo cáo A4 -->
+                      <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div>
+                          <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                            Clinical Re-Assessment Comparison · Minh chứng hiệu quả phục hồi
+                          </div>
+                          <h3 class="text-base font-bold mt-0.5">So sánh Tái đánh giá Lâm sàng (Lần 1 vs Sau X tuần)</h3>
+                          <p class="text-xs text-zinc-500 mt-0.5">
+                            Đối chiếu trực quan bù trừ OHSA, điểm đau VAS, biên độ khớp (ROM), chức năng và bài test SQA giữa 2 mốc đánh giá.
+                          </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          ${
+                            reassessList.length >= 2
+                              ? `
+                                <select onchange="setReassessCompareSlot('left', this.value)" class="h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 text-xs font-semibold">
+                                  ${reassessList.map((s) => `<option value="${esc(s.id)}" ${snapA && snapA.id === s.id ? 'selected' : ''}>Mốc A: ${esc(s.label)} (${esc(s.date)})</option>`).join('')}
+                                </select>
+                                <span class="text-xs font-mono text-zinc-400">vs</span>
+                                <select onchange="setReassessCompareSlot('right', this.value)" class="h-9 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold">
+                                  ${reassessList.map((s) => `<option value="${esc(s.id)}" ${snapB && snapB.id === s.id ? 'selected' : ''}>Mốc B: ${esc(s.label)} (${esc(s.date)})</option>`).join('')}
+                                </select>
+                                <button type="button" onclick="printReassessmentReport()" class="h-9 px-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold text-xs flex items-center gap-1.5">
+                                  <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                                  <span>In Báo cáo A4</span>
+                                </button>
+                              `
+                              : ''
+                          }
+                        </div>
+                      </div>
+
+                      ${
+                        snapA && snapB && reassessList.length >= 2
+                          ? (() => {
+                              const vasDiff = Number((snapB.painVas - snapA.painVas).toFixed(1));
+                              const ohsaCountA = (snapA.ohsaFlags || []).length;
+                              const ohsaCountB = (snapB.ohsaFlags || []).length;
+                              const recoveryPct =
+                                ohsaCountA > 0 ? Math.round((resolvedOhsa.length / ohsaCountA) * 100) : 100;
+                              const clinicalRows = [
+                                { label: 'Điểm đau khớp VAS (0–10)', a: snapA.painVas, b: snapB.painVas, unit: '/10', lower: true },
+                                { label: 'Số lỗi bù trừ NASM OHSA', a: ohsaCountA, b: ohsaCountB, unit: 'lỗi', lower: true },
+                                { label: 'Biên độ gập gối (ROM)', a: snapA.rom?.kneeFlexDeg, b: snapB.rom?.kneeFlexDeg, unit: '°', lower: false },
+                                { label: 'Gập mu cổ chân (Knee-to-Wall)', a: snapA.rom?.ankleDfCm, b: snapB.rom?.ankleDfCm, unit: 'cm', lower: false },
+                                { label: 'Biên độ gập vai qua đầu', a: snapA.rom?.shoulderFlexDeg, b: snapB.rom?.shoulderFlexDeg, unit: '°', lower: false },
+                                { label: 'Thăng bằng 1 chân', a: snapA.rom?.singleLegSec, b: snapB.rom?.singleLegSec, unit: 's', lower: false },
+                                { label: 'Plank kiểm soát cột sống', a: snapA.rom?.plankSec, b: snapB.rom?.plankSec, unit: 's', lower: false },
+                                { label: 'Cân nặng', a: snapA.weightKg, b: snapB.weightKg, unit: 'kg', lower: true },
+                                { label: 'Vòng eo', a: snapA.waistCm, b: snapB.waistCm, unit: 'cm', lower: true },
+                                ...BENCHMARK_METRICS.map((m) => ({
+                                  label: `SQA · ${m.label.split('(')[0].trim()}`,
+                                  a: snapA.benchmarks?.[m.id] ?? null,
+                                  b: snapB.benchmarks?.[m.id] ?? null,
+                                  unit: m.unit,
+                                  lower: m.lowerIsBetter,
+                                })).filter((r) => r.a !== null || r.b !== null),
+                              ];
+
+                              return `
+                                <!-- 4 KPI Tái đánh giá -->
+                                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                                  <div class="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/5">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Chu kỳ Tái đánh giá</div>
+                                    <div class="mt-1.5 text-xl font-bold text-emerald-600 dark:text-emerald-400">${esc(elapsedLabel)}</div>
+                                    <div class="mt-1 text-[11px] font-mono text-zinc-500">${esc(snapA.date)} → ${esc(snapB.date)}</div>
+                                  </div>
+                                  <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Lỗi OHSA đã khắc phục</div>
+                                    <div class="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-500">${resolvedOhsa.length}/${ohsaCountA} <span class="text-xs font-normal text-zinc-400">(${recoveryPct}%)</span></div>
+                                    <div class="mt-1 text-[11px] text-zinc-500">Còn lại ${ohsaCountB} bù trừ cần tinh chỉnh</div>
+                                  </div>
+                                  <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Điểm đau khớp VAS</div>
+                                    <div class="mt-1.5 text-2xl font-bold font-mono tabular-nums ${vasDiff <= 0 ? 'text-emerald-500' : 'text-rose-500'}">${snapA.painVas} → ${snapB.painVas}<span class="text-xs font-normal text-zinc-400">/10</span></div>
+                                    <div class="mt-1 text-[11px] font-mono ${vasDiff < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500'}">${vasDiff < 0 ? `Giảm ${Math.abs(vasDiff)} điểm đau` : vasDiff === 0 ? 'Không đổi' : `Tăng +${vasDiff} điểm`}</div>
+                                  </div>
+                                  <div class="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+                                    <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Cân nặng & Vòng eo</div>
+                                    <div class="mt-1.5 text-2xl font-bold font-mono tabular-nums">${snapB.weightKg ?? '--'} <span class="text-xs font-normal text-zinc-400">kg</span></div>
+                                    <div class="mt-1 text-[11px] font-mono text-zinc-500">
+                                      ${snapA.waistCm && snapB.waistCm ? `Eo: ${snapA.waistCm} → ${snapB.waistCm} cm (${(snapB.waistCm - snapA.waistCm).toFixed(1)} cm)` : 'Chưa đủ số đo eo'}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <!-- Ma trận đối chiếu OHSA & Bảng ROM / SQA -->
+                                <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                                  <div class="xl:col-span-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3">
+                                    <h4 class="text-sm font-bold">Đối chiếu từng lỗi bù trừ NASM OHSA</h4>
+                                    <div class="space-y-2 text-xs">
+                                      ${NASM_OHSA_COMPENSATIONS.map((c) => {
+                                        const hadA = (snapA.ohsaFlags || []).includes(c.id);
+                                        const hadB = (snapB.ohsaFlags || []).includes(c.id);
+                                        let badge = { text: 'Đạt chuẩn từ đầu', cls: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500' };
+                                        if (hadA && !hadB) badge = { text: 'Đã khắc phục ✓', cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold' };
+                                        else if (hadA && hadB) badge = { text: 'Cần theo dõi tiếp', cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold' };
+                                        else if (!hadA && hadB) badge = { text: 'Mới phát sinh', cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold' };
+                                        return `
+                                          <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg border border-zinc-100 dark:border-zinc-800/80 bg-zinc-50/60 dark:bg-zinc-950/50">
+                                            <span class="font-medium text-zinc-800 dark:text-zinc-200">${esc(c.label)}</span>
+                                            <span class="px-2 py-0.5 rounded text-[11px] shrink-0 ${badge.cls}">${badge.text}</span>
+                                          </div>
+                                        `;
+                                      }).join('')}
+                                    </div>
+                                    ${
+                                      snapB.notes
+                                        ? `<div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-zinc-700 dark:text-zinc-200">
+                                            <strong class="text-emerald-600 dark:text-emerald-400">Kết luận Mốc B:</strong> ${esc(snapB.notes)}
+                                          </div>`
+                                        : ''
+                                    }
+                                  </div>
+
+                                  <div class="xl:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
+                                    <div class="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+                                      <h4 class="text-sm font-bold">Bảng So sánh ROM, Chức năng & Test SQA</h4>
+                                    </div>
+                                    <div class="overflow-x-auto">
+                                      <table class="w-full text-left text-xs">
+                                        <thead>
+                                          <tr class="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 text-zinc-500">
+                                            <th class="py-3 px-4 font-semibold">Chỉ số đánh giá</th>
+                                            <th class="py-3 px-3 font-semibold text-right">Mốc A (${esc(snapA.date.slice(5))})</th>
+                                            <th class="py-3 px-3 font-semibold text-right">Mốc B (${esc(snapB.date.slice(5))})</th>
+                                            <th class="py-3 px-4 font-semibold text-right">Biến thiên (Δ)</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800/80 font-mono tabular-nums">
+                                          ${clinicalRows
+                                            .map((r) => {
+                                              const hasBoth = r.a !== null && r.a !== undefined && r.b !== null && r.b !== undefined;
+                                              const delta = hasBoth ? Number((Number(r.b) - Number(r.a)).toFixed(2)) : null;
+                                              const improved = delta !== null ? (r.lower ? delta < 0 : delta > 0) : false;
+                                              return `
+                                                <tr>
+                                                  <td class="py-2.5 px-4 font-sans font-medium text-zinc-800 dark:text-zinc-200">${esc(r.label)}</td>
+                                                  <td class="py-2.5 px-3 text-right text-zinc-500">${r.a ?? '--'} ${r.a !== null && r.a !== undefined ? esc(r.unit) : ''}</td>
+                                                  <td class="py-2.5 px-3 text-right font-bold text-zinc-900 dark:text-zinc-100">${r.b ?? '--'} ${r.b !== null && r.b !== undefined ? esc(r.unit) : ''}</td>
+                                                  <td class="py-2.5 px-4 text-right font-bold ${delta === null || delta === 0 ? 'text-zinc-400' : improved ? 'text-emerald-500' : 'text-amber-500'}">
+                                                    ${delta !== null ? `${delta > 0 ? '+' : ''}${delta} ${esc(r.unit)}` : '--'}
+                                                  </td>
+                                                </tr>
+                                              `;
+                                            })
+                                            .join('')}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </div>
+                                </div>
+                              `;
+                            })()
+                          : `
+                            <div class="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center text-xs text-zinc-500">
+                              Lưu tối thiểu <strong>2 mốc đánh giá</strong> (Lần 1 đầu vào và Tái đánh giá sau 4–8 tuần) để mở bảng so sánh lâm sàng tự động.
+                            </div>
+                          `
+                      }
+
+                      <!-- Form Lưu mốc Tái đánh giá mới + Danh sách các mốc đã lưu -->
+                      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                        <div class="xl:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5">
+                          <h4 class="text-sm font-bold">Chụp & Lưu mốc Tái đánh giá Lâm sàng mới</h4>
+                          <p class="text-xs text-zinc-500 mt-0.5 mb-4">Tự động chụp toàn bộ lỗi OHSA (${a.ohsaFlags.length} lỗi), PAR-Q+ và kết quả SQA hiện tại của học viên.</p>
+                          <form onsubmit="handleSaveReassessmentSnapshot(event)" class="space-y-3 text-xs">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              <div class="sm:col-span-2">
+                                <label class="block font-semibold text-zinc-500 mb-1">Tên mốc đánh giá *</label>
+                                <input id="ra-label" type="text" required value="${reassessList.length === 0 ? 'Lần 1 — Đánh giá đầu vào' : `Tái đánh giá Lần ${reassessList.length + 1}`}" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Ngày đánh giá</label>
+                                <input id="ra-date" type="date" value="${getTodayISO()}" required class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Điểm đau VAS (0–10)</label>
+                                <input id="ra-vas" type="number" min="0" max="10" step="1" value="${latestCheckinVas}" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Gập gối (°)</label>
+                                <input id="ra-knee-flex" type="number" step="1" placeholder="130" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Gập mu cổ chân (cm)</label>
+                                <input id="ra-ankle-df" type="number" step="0.5" placeholder="10.0" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Gập vai qua đầu (°)</label>
+                                <input id="ra-shoulder-flex" type="number" step="1" placeholder="170" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Thăng bằng 1 chân (s)</label>
+                                <input id="ra-single-leg" type="number" step="1" placeholder="35" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Plank chuẩn trục (s)</label>
+                                <input id="ra-plank" type="number" step="5" placeholder="60" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Cân nặng (kg)</label>
+                                <input id="ra-weight" type="number" step="0.1" value="${latestM?.weight ?? client.weight ?? ''}" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                              <div>
+                                <label class="block font-semibold text-zinc-500 mb-1">Vòng eo (cm)</label>
+                                <input id="ra-waist" type="number" step="0.1" value="${latestM?.waist ?? ''}" placeholder="80.0" class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 font-mono" />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label class="block font-semibold text-zinc-500 mb-1">Ghi chú nhận định lâm sàng của PT</label>
+                              <input id="ra-notes" type="text" placeholder="VD: Hết chụm gối, trục hông ổn định, đủ điều kiện nâng tải giai đoạn tiếp theo..." class="w-full h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3" />
+                            </div>
+
+                            <button type="submit" class="w-full h-10 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-zinc-950 font-bold text-xs flex items-center justify-center gap-2">
+                              <i data-lucide="bookmark-check" class="w-4 h-4"></i>
+                              <span>Lưu mốc Tái đánh giá hiện tại</span>
+                            </button>
+                          </form>
+                        </div>
+
+                        <div class="xl:col-span-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3">
+                          <h4 class="text-sm font-bold">Các mốc Đánh giá đã lưu (${reassessList.length})</h4>
+                          ${
+                            reassessList.length === 0
+                              ? `<p class="text-xs text-zinc-500">Chưa có mốc đánh giá nào được lưu.</p>`
+                              : `
+                                <div class="space-y-2.5">
+                                  ${reassessList
+                                    .map(
+                                      (s) => `
+                                      <div class="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 text-xs flex items-start justify-between gap-2">
+                                        <div>
+                                          <div class="font-bold text-zinc-900 dark:text-zinc-100">${esc(s.label)}</div>
+                                          <div class="text-[11px] font-mono text-zinc-500 mt-0.5">${esc(s.date)} · VAS ${s.painVas}/10 · ${(s.ohsaFlags || []).length} lỗi OHSA</div>
+                                          ${s.notes ? `<div class="text-[11px] text-zinc-600 dark:text-zinc-400 mt-1">${esc(s.notes)}</div>` : ''}
+                                        </div>
+                                        <button type="button" onclick="deleteReassessmentSnapshot('${esc(s.id)}')" class="text-zinc-400 hover:text-rose-500 text-xs px-1.5 py-0.5">Xóa</button>
+                                      </div>
+                                    `
+                                    )
+                                    .join('')}
+                                </div>
+                              `
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  `
             }
           </div>
         `;
@@ -15160,6 +15977,11 @@
             break;
           case 'assessment':
             html = renderAssessmentView(client);
+            break;
+          case 'checkin':
+            html = window.KNCheckin
+              ? window.KNCheckin.renderView()
+              : '<div class="p-8 text-center text-sm text-zinc-500">Đang khởi tạo phân hệ Check-in Tuần Online & Chấm kỹ thuật (Form Review)...</div>';
             break;
           case 'rehab':
             html = window.KNRehab

@@ -74,6 +74,7 @@ export interface KNHostClient {
   nutritionPersonalization?: import('../nutrition/types').ClientNutritionPersonalizationState;
   roadmap?: import('../roadmap/types').ClientRoadmapState;
   bodyProgress?: import('../body/types').ClientBodyProgressState;
+  checkins?: import('../checkin/types').ClientCheckinState;
   wearables?: {
     restingHr?: number;
     hrv?: number;

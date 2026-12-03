@@ -6,18 +6,29 @@ import {
   getSortedLogs,
   summarizeBodyProgress,
 } from './bodyEngine';
+import {
+  buildPhotoInlineStyle,
+  DEFAULT_PHOTO_ADJUSTMENTS,
+  exportBeforeAfterCompositePng,
+  normalizePhotoAdjust,
+  renderAnatomicalGridHtml,
+} from './photoSync';
 import type {
   BodyMeasurementLog,
   ClientBodyProgressState,
+  PhotoAdjustments,
   PhotoAngle,
 } from './types';
 
 type ChartTab = 'weight_lbm' | 'body_fat' | 'circumferences';
-type CompareMode = 'slider' | 'side_by_side';
+type CompareMode = 'slider' | 'side_by_side' | 'ghost';
 
 const uiState = {
   chartTab: 'weight_lbm' as ChartTab,
   compareMode: 'slider' as CompareMode,
+  showGrid: true,
+  ghostOpacity: 50,
+  editSide: 'right' as 'left' | 'right',
 };
 
 const ANGLE_LABELS: Record<PhotoAngle, string> = {
@@ -93,48 +104,88 @@ function renderBeforeAfterSection(
     (photos.length >= 2 ? photos[photos.length - 1] : null);
 
   const sliderPct = Math.max(5, Math.min(95, state.compareSliderPct ?? 50));
+  const leftAdj = normalizePhotoAdjust(leftPhoto?.adjust);
+  const rightAdj = normalizePhotoAdjust(rightPhoto?.adjust);
+  const activePhoto = uiState.editSide === 'left' ? leftPhoto : rightPhoto;
+  const activeAdj = uiState.editSide === 'left' ? leftAdj : rightAdj;
+  const gridOverlay = uiState.showGrid ? renderAnatomicalGridHtml() : '';
 
   return `
     <section class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-5">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
         <div>
           <h3 class="font-display text-base font-bold text-zinc-900 dark:text-zinc-50">
-            So sánh Ảnh Hình thể Trước – Sau (Before / After Studio)
+            So sánh & Căn chỉnh Ảnh Hình thể Trước – Sau (Before / After Sync Studio)
           </h3>
           <p class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Ảnh được nén nhẹ lưu riêng trên thiết bị — minh chứng tiến bộ rõ ràng giúp học viên duy trì động lực & gia hạn gói PT.
+            Căn khớp tỷ lệ cơ thể bằng lưới gióng trục, chế độ chồng mờ, zoom/xoay/chỉnh sáng và xuất ảnh ghép PNG sắc nét.
           </p>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onclick="window.KNBody.setCompareMode('slider')"
-            class="px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 ${
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap ${
               uiState.compareMode === 'slider'
                 ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-emerald-600 dark:border-emerald-600'
                 : 'bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
             }"
           >
-            Thanh kéo Trước / Sau
+            Thanh kéo
           </button>
           <button
             type="button"
             onclick="window.KNBody.setCompareMode('side_by_side')"
-            class="px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 ${
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap ${
               uiState.compareMode === 'side_by_side'
                 ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-emerald-600 dark:border-emerald-600'
                 : 'bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
             }"
           >
-            Song song 2 ảnh
+            Song song
           </button>
+          <button
+            type="button"
+            onclick="window.KNBody.setCompareMode('ghost')"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap ${
+              uiState.compareMode === 'ghost'
+                ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-emerald-600 dark:border-emerald-600'
+                : 'bg-zinc-50 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800'
+            }"
+          >
+            Chồng mờ căn khớp
+          </button>
+          <button
+            type="button"
+            onclick="window.KNBody.toggleGrid()"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap ${
+              uiState.showGrid
+                ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                : 'bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800'
+            }"
+          >
+            Lưới gióng trục
+          </button>
+          ${
+            leftPhoto && rightPhoto
+              ? `
+                <button
+                  type="button"
+                  onclick="window.KNBody.exportComposite()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"
+                >
+                  Tải ảnh ghép PNG
+                </button>
+              `
+              : ''
+          }
         </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Comparator Stage -->
-        <div class="lg:col-span-7 space-y-3">
+        <!-- Comparator Stage + Photo Sync Editor -->
+        <div class="lg:col-span-7 space-y-4">
           ${
             leftPhoto && rightPhoto
               ? uiState.compareMode === 'slider'
@@ -142,9 +193,11 @@ function renderBeforeAfterSection(
                 <div class="relative w-full aspect-[4/3] rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-950 select-none">
                   <!-- Right (After) full background -->
                   <img
+                    data-kn-ba-img="right"
                     src="${rightPhoto.imageDataUrl}"
                     alt="${esc(rightPhoto.label)}"
                     class="absolute inset-0 w-full h-full object-contain bg-zinc-950"
+                    style="${buildPhotoInlineStyle(rightAdj)}"
                   />
                   <!-- Left (Before) clipped by sliderPct -->
                   <div
@@ -153,22 +206,25 @@ function renderBeforeAfterSection(
                     style="clip-path: inset(0 ${100 - sliderPct}% 0 0);"
                   >
                     <img
+                      data-kn-ba-img="left"
                       src="${leftPhoto.imageDataUrl}"
                       alt="${esc(leftPhoto.label)}"
                       class="w-full h-full object-contain bg-zinc-950"
+                      style="${buildPhotoInlineStyle(leftAdj)}"
                     />
                   </div>
+                  ${gridOverlay}
                   <!-- Divider Line -->
                   <div
                     id="kn-ba-divider"
-                    class="absolute top-0 bottom-0 w-0.5 bg-emerald-400 pointer-events-none"
+                    class="absolute top-0 bottom-0 w-0.5 bg-emerald-400 pointer-events-none z-20"
                     style="left: ${sliderPct}%;"
                   ></div>
                   <!-- Captions -->
-                  <div class="absolute top-2.5 left-2.5 px-2.5 py-1 rounded bg-zinc-950/80 text-[11px] font-mono text-white">
+                  <div class="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded bg-zinc-950/80 text-[11px] font-mono text-white">
                     TRƯỚC · ${esc(leftPhoto.date)}${leftPhoto.weightKg ? ` · ${leftPhoto.weightKg}kg` : ''}
                   </div>
-                  <div class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded bg-emerald-600/90 text-[11px] font-mono text-white">
+                  <div class="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded bg-emerald-600/90 text-[11px] font-mono text-white">
                     SAU · ${esc(rightPhoto.date)}${rightPhoto.weightKg ? ` · ${rightPhoto.weightKg}kg` : ''}
                   </div>
                 </div>
@@ -186,24 +242,66 @@ function renderBeforeAfterSection(
                   <span class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 shrink-0">Sau</span>
                 </div>
               `
-                : `
-                <div class="grid grid-cols-2 gap-3">
-                  <div class="rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-950">
-                    <div class="px-3 py-1.5 bg-zinc-900 text-[11px] font-mono text-zinc-200 flex justify-between">
-                      <span>TRƯỚC · ${esc(leftPhoto.label)}</span>
-                      <span>${esc(leftPhoto.date)}${leftPhoto.weightKg ? ` · ${leftPhoto.weightKg}kg` : ''}</span>
+                : uiState.compareMode === 'ghost'
+                  ? `
+                  <div class="relative w-full aspect-[4/3] rounded-xl overflow-hidden border border-cyan-500/40 bg-zinc-950 select-none">
+                    <img
+                      data-kn-ba-img="left"
+                      src="${leftPhoto.imageDataUrl}"
+                      alt="${esc(leftPhoto.label)}"
+                      class="absolute inset-0 w-full h-full object-contain bg-zinc-950"
+                      style="${buildPhotoInlineStyle(leftAdj)}"
+                    />
+                    <img
+                      id="kn-ba-ghost-after"
+                      data-kn-ba-img="right"
+                      src="${rightPhoto.imageDataUrl}"
+                      alt="${esc(rightPhoto.label)}"
+                      class="absolute inset-0 w-full h-full object-contain"
+                      style="${buildPhotoInlineStyle(rightAdj)} opacity: ${(uiState.ghostOpacity / 100).toFixed(2)};"
+                    />
+                    ${gridOverlay}
+                    <div class="absolute top-2.5 left-2.5 z-20 px-2.5 py-1 rounded bg-cyan-950/85 border border-cyan-400/40 text-[11px] font-mono text-cyan-200">
+                      CHỒNG MỜ CĂN KHỚP · Ảnh Sau ${uiState.ghostOpacity}%
                     </div>
-                    <img src="${leftPhoto.imageDataUrl}" alt="${esc(leftPhoto.label)}" class="w-full aspect-[3/4] object-contain bg-zinc-950" />
                   </div>
-                  <div class="rounded-xl overflow-hidden border border-emerald-500/60 bg-zinc-950">
-                    <div class="px-3 py-1.5 bg-emerald-700 text-[11px] font-mono text-white flex justify-between">
-                      <span>SAU · ${esc(rightPhoto.label)}</span>
-                      <span>${esc(rightPhoto.date)}${rightPhoto.weightKg ? ` · ${rightPhoto.weightKg}kg` : ''}</span>
+                  <div class="flex items-center gap-3">
+                    <span class="text-[11px] font-mono text-zinc-500 shrink-0">Ảnh Trước (0%)</span>
+                    <input
+                      type="range"
+                      min="15"
+                      max="85"
+                      value="${uiState.ghostOpacity}"
+                      oninput="window.KNBody.liveGhostOpacity(Number(this.value))"
+                      class="flex-1 accent-cyan-500 cursor-pointer"
+                    />
+                    <span class="text-[11px] font-mono text-cyan-500 shrink-0">Ảnh Sau (100%)</span>
+                  </div>
+                `
+                  : `
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-950">
+                      <div class="px-3 py-1.5 bg-zinc-900 text-[11px] font-mono text-zinc-200 flex justify-between">
+                        <span>TRƯỚC · ${esc(leftPhoto.label)}</span>
+                        <span>${esc(leftPhoto.date)}${leftPhoto.weightKg ? ` · ${leftPhoto.weightKg}kg` : ''}</span>
+                      </div>
+                      <div class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-950">
+                        <img data-kn-ba-img="left" src="${leftPhoto.imageDataUrl}" alt="${esc(leftPhoto.label)}" class="w-full h-full object-contain" style="${buildPhotoInlineStyle(leftAdj)}" />
+                        ${gridOverlay}
+                      </div>
                     </div>
-                    <img src="${rightPhoto.imageDataUrl}" alt="${esc(rightPhoto.label)}" class="w-full aspect-[3/4] object-contain bg-zinc-950" />
+                    <div class="rounded-xl overflow-hidden border border-emerald-500/60 bg-zinc-950">
+                      <div class="px-3 py-1.5 bg-emerald-700 text-[11px] font-mono text-white flex justify-between">
+                        <span>SAU · ${esc(rightPhoto.label)}</span>
+                        <span>${esc(rightPhoto.date)}${rightPhoto.weightKg ? ` · ${rightPhoto.weightKg}kg` : ''}</span>
+                      </div>
+                      <div class="relative aspect-[3/4] w-full overflow-hidden bg-zinc-950">
+                        <img data-kn-ba-img="right" src="${rightPhoto.imageDataUrl}" alt="${esc(rightPhoto.label)}" class="w-full h-full object-contain" style="${buildPhotoInlineStyle(rightAdj)}" />
+                        ${gridOverlay}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              `
+                `
               : `
               <div class="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-950/50 p-8 text-center space-y-2">
                 <div class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
@@ -214,10 +312,119 @@ function renderBeforeAfterSection(
                   }
                 </div>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-                  Hãy tải lên ảnh đầu vào (Tuần 1) và ảnh định kỳ mỗi 4 tuần cùng góc chụp (Chính diện / Nghiêng) với ánh sáng tương đồng để so sánh chính xác nhất.
+                  Hãy tải lên ảnh đầu vào (Tuần 1) và ảnh định kỳ mỗi 4 tuần cùng góc chụp (Chính diện / Nghiêng) — sau đó dùng công cụ căn chỉnh khung hình & ánh sáng bên dưới để đồng bộ 2 bức ảnh.
                 </p>
               </div>
             `
+          }
+
+          ${
+            leftPhoto && rightPhoto && activePhoto
+              ? `
+                <!-- Photo Alignment & Lighting Sync Panel -->
+                <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/60 p-4 space-y-3.5 text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-200/80 dark:border-zinc-800">
+                    <div class="inline-flex p-0.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800">
+                      <button
+                        type="button"
+                        onclick="window.KNBody.setEditSide('left')"
+                        class="px-2.5 py-1 rounded-md text-[11px] font-semibold ${uiState.editSide === 'left' ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm' : 'text-zinc-500'}"
+                      >
+                        Chỉnh Ảnh Trước
+                      </button>
+                      <button
+                        type="button"
+                        onclick="window.KNBody.setEditSide('right')"
+                        class="px-2.5 py-1 rounded-md text-[11px] font-semibold ${uiState.editSide === 'right' ? 'bg-emerald-600 text-white shadow-sm' : 'text-zinc-500'}"
+                      >
+                        Chỉnh Ảnh Sau
+                      </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onclick="window.KNBody.toggleFlipActive()"
+                        class="px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${activeAdj.flipX ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'}"
+                      >
+                        Lật gương
+                      </button>
+                      <button
+                        type="button"
+                        onclick="window.KNBody.copyLightingToActive()"
+                        class="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+                      >
+                        Khớp sáng từ ảnh kia
+                      </button>
+                      <button
+                        type="button"
+                        onclick="window.KNBody.resetActiveAdjust()"
+                        class="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                      >
+                        Đặt lại gốc
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Phóng to / Khớp tỷ lệ (Zoom)</span>
+                        <span id="kn-adj-val-zoom" class="font-mono font-bold">${activeAdj.zoom}%</span>
+                      </div>
+                      <input type="range" min="100" max="220" step="1" value="${activeAdj.zoom}" oninput="window.KNBody.liveAdjust('zoom', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-emerald-500" />
+                    </div>
+
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Xoay thẳng trục đứng (Rotate)</span>
+                        <span id="kn-adj-val-rotateDeg" class="font-mono font-bold">${activeAdj.rotateDeg}°</span>
+                      </div>
+                      <input type="range" min="-15" max="15" step="0.5" value="${activeAdj.rotateDeg}" oninput="window.KNBody.liveAdjust('rotateDeg', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-emerald-500" />
+                    </div>
+
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Dịch trái / phải (Pan X)</span>
+                        <span id="kn-adj-val-panX" class="font-mono font-bold">${activeAdj.panX}%</span>
+                      </div>
+                      <input type="range" min="-40" max="40" step="1" value="${activeAdj.panX}" oninput="window.KNBody.liveAdjust('panX', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-emerald-500" />
+                    </div>
+
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Dịch lên / xuống (Pan Y)</span>
+                        <span id="kn-adj-val-panY" class="font-mono font-bold">${activeAdj.panY}%</span>
+                      </div>
+                      <input type="range" min="-40" max="40" step="1" value="${activeAdj.panY}" oninput="window.KNBody.liveAdjust('panY', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-emerald-500" />
+                    </div>
+
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Độ sáng (Brightness)</span>
+                        <span id="kn-adj-val-brightness" class="font-mono font-bold">${activeAdj.brightness}%</span>
+                      </div>
+                      <input type="range" min="70" max="140" step="1" value="${activeAdj.brightness}" oninput="window.KNBody.liveAdjust('brightness', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-amber-500" />
+                    </div>
+
+                    <div>
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Tương phản (Contrast)</span>
+                        <span id="kn-adj-val-contrast" class="font-mono font-bold">${activeAdj.contrast}%</span>
+                      </div>
+                      <input type="range" min="80" max="135" step="1" value="${activeAdj.contrast}" oninput="window.KNBody.liveAdjust('contrast', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-amber-500" />
+                    </div>
+
+                    <div class="sm:col-span-2">
+                      <div class="flex justify-between text-[11px] mb-1">
+                        <span class="text-zinc-500 font-medium">Độ bão hòa màu da / ánh sáng (Saturate)</span>
+                        <span id="kn-adj-val-saturate" class="font-mono font-bold">${activeAdj.saturate}%</span>
+                      </div>
+                      <input type="range" min="70" max="130" step="1" value="${activeAdj.saturate}" oninput="window.KNBody.liveAdjust('saturate', Number(this.value))" onchange="window.KNBody.commitAdjust()" class="w-full accent-amber-500" />
+                    </div>
+                  </div>
+                </div>
+              `
+              : ''
           }
         </div>
 
@@ -770,11 +977,15 @@ function buildPrintableBodyReportHtml(
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <div style="border:1px solid #d4d4d8;border-radius:6px;overflow:hidden;">
               <div style="background:#f4f4f5;padding:4px 8px;font-size:10px;font-weight:700;">TRƯỚC · ${esc(leftPhoto.label)} (${esc(leftPhoto.date)})</div>
-              <img src="${leftPhoto.imageDataUrl}" style="width:100%;max-height:240px;object-fit:contain;background:#09090b;" />
+              <div style="width:100%;height:240px;overflow:hidden;background:#09090b;display:flex;align-items:center;justify-content:center;">
+                <img src="${leftPhoto.imageDataUrl}" style="width:100%;height:100%;object-fit:contain;${buildPhotoInlineStyle(leftPhoto.adjust)}" />
+              </div>
             </div>
             <div style="border:1px solid #10b981;border-radius:6px;overflow:hidden;">
               <div style="background:#ecfdf5;padding:4px 8px;font-size:10px;font-weight:700;color:#065f46;">SAU · ${esc(rightPhoto.label)} (${esc(rightPhoto.date)})</div>
-              <img src="${rightPhoto.imageDataUrl}" style="width:100%;max-height:240px;object-fit:contain;background:#09090b;" />
+              <div style="width:100%;height:240px;overflow:hidden;background:#09090b;display:flex;align-items:center;justify-content:center;">
+                <img src="${rightPhoto.imageDataUrl}" style="width:100%;height:100%;object-fit:contain;${buildPhotoInlineStyle(rightPhoto.adjust)}" />
+              </div>
             </div>
           </div>
         </div>
@@ -845,6 +1056,170 @@ export function createBodyProgressController(bridge: KNHostBridge) {
     setCompareMode: (mode: CompareMode) => {
       uiState.compareMode = mode;
       bridge.renderMainViewport();
+    },
+
+    toggleGrid: () => {
+      uiState.showGrid = !uiState.showGrid;
+      bridge.renderMainViewport();
+    },
+
+    setEditSide: (side: 'left' | 'right') => {
+      uiState.editSide = side;
+      bridge.renderMainViewport();
+    },
+
+    liveGhostOpacity: (pct: number) => {
+      const clamped = Math.max(15, Math.min(85, Math.round(pct)));
+      uiState.ghostOpacity = clamped;
+      const el = document.getElementById('kn-ba-ghost-after');
+      if (el) el.style.opacity = (clamped / 100).toFixed(2);
+    },
+
+    liveAdjust: (
+      field: keyof Omit<PhotoAdjustments, 'flipX'>,
+      val: number
+    ) => {
+      const client = bridge.getActiveClient();
+      if (!client) return;
+      const st = ensureClientBodyProgressState(client);
+      const targetId =
+        uiState.editSide === 'left'
+          ? st.compareLeftId || st.photos[0]?.id
+          : st.compareRightId || st.photos[st.photos.length - 1]?.id;
+      const photo = st.photos.find((p) => p.id === targetId);
+      if (!photo) return;
+      photo.adjust = normalizePhotoAdjust({ ...photo.adjust, [field]: val });
+
+      const suffix = field === 'rotateDeg' ? '°' : '%';
+      const valEl = document.getElementById(`kn-adj-val-${field}`);
+      if (valEl) valEl.textContent = `${photo.adjust[field]}${suffix}`;
+
+      const imgs = document.querySelectorAll<HTMLImageElement>(
+        `img[data-kn-ba-img="${uiState.editSide}"]`
+      );
+      imgs.forEach((img) => {
+        img.style.cssText =
+          buildPhotoInlineStyle(photo.adjust) +
+          (img.id === 'kn-ba-ghost-after'
+            ? ` opacity: ${(uiState.ghostOpacity / 100).toFixed(2)};`
+            : '');
+      });
+    },
+
+    commitAdjust: () => {
+      bridge.saveState();
+    },
+
+    toggleFlipActive: () => {
+      const client = bridge.getActiveClient();
+      if (!client) return;
+      const st = ensureClientBodyProgressState(client);
+      const targetId =
+        uiState.editSide === 'left'
+          ? st.compareLeftId || st.photos[0]?.id
+          : st.compareRightId || st.photos[st.photos.length - 1]?.id;
+      const photo = st.photos.find((p) => p.id === targetId);
+      if (!photo) return;
+      const curr = normalizePhotoAdjust(photo.adjust);
+      photo.adjust = { ...curr, flipX: !curr.flipX };
+      rerender();
+    },
+
+    copyLightingToActive: () => {
+      const client = bridge.getActiveClient();
+      if (!client) return;
+      const st = ensureClientBodyProgressState(client);
+      const left = st.photos.find((p) => p.id === st.compareLeftId) || st.photos[0];
+      const right =
+        st.photos.find((p) => p.id === st.compareRightId) ||
+        (st.photos.length >= 2 ? st.photos[st.photos.length - 1] : null);
+      if (!left || !right) return;
+      const src = uiState.editSide === 'left' ? right : left;
+      const dst = uiState.editSide === 'left' ? left : right;
+      const srcAdj = normalizePhotoAdjust(src.adjust);
+      const dstAdj = normalizePhotoAdjust(dst.adjust);
+      dst.adjust = {
+        ...dstAdj,
+        brightness: srcAdj.brightness,
+        contrast: srcAdj.contrast,
+        saturate: srcAdj.saturate,
+      };
+      bridge.showToast('Đã đồng bộ thông số ánh sáng giữa 2 bức hình.');
+      rerender();
+    },
+
+    resetActiveAdjust: () => {
+      const client = bridge.getActiveClient();
+      if (!client) return;
+      const st = ensureClientBodyProgressState(client);
+      const targetId =
+        uiState.editSide === 'left'
+          ? st.compareLeftId || st.photos[0]?.id
+          : st.compareRightId || st.photos[st.photos.length - 1]?.id;
+      const photo = st.photos.find((p) => p.id === targetId);
+      if (!photo) return;
+      photo.adjust = { ...DEFAULT_PHOTO_ADJUSTMENTS };
+      bridge.showToast('Đã đặt lại ảnh về khung gốc.');
+      rerender();
+    },
+
+    exportComposite: async () => {
+      const client = bridge.getActiveClient();
+      if (!client) return;
+      const st = ensureClientBodyProgressState(client);
+      const left = st.photos.find((p) => p.id === st.compareLeftId) || st.photos[0];
+      const right =
+        st.photos.find((p) => p.id === st.compareRightId) ||
+        (st.photos.length >= 2 ? st.photos[st.photos.length - 1] : null);
+      if (!left || !right) {
+        bridge.showToast('Cần đủ 2 ảnh Trước và Sau để xuất ảnh ghép.', 'warning');
+        return;
+      }
+      try {
+        const coach = bridge.getCoachProfile();
+        await exportBeforeAfterCompositePng({
+          left: {
+            dataUrl: left.imageDataUrl,
+            caption: left.date,
+            subCaption: left.weightKg ? `${left.weightKg}kg` : left.label,
+            adjust: left.adjust,
+          },
+          right: {
+            dataUrl: right.imageDataUrl,
+            caption: right.date,
+            subCaption: right.weightKg ? `${right.weightKg}kg` : right.label,
+            adjust: right.adjust,
+          },
+          clientName: client.name,
+          brandName: coach.brandName,
+        });
+        bridge.showToast('Đã xuất ảnh ghép Trước–Sau (PNG) đã đồng bộ khung hình & ánh sáng!');
+      } catch (err) {
+        bridge.showToast(
+          err instanceof Error ? err.message : 'Không thể xuất ảnh ghép PNG.',
+          'error'
+        );
+      }
+    },
+
+    exportRawComposite: async (opts: {
+      left: { dataUrl: string; caption: string; subCaption?: string; adjust?: Partial<PhotoAdjustments> | null };
+      right: { dataUrl: string; caption: string; subCaption?: string; adjust?: Partial<PhotoAdjustments> | null };
+      clientName: string;
+    }) => {
+      try {
+        const coach = bridge.getCoachProfile();
+        await exportBeforeAfterCompositePng({
+          ...opts,
+          brandName: coach.brandName,
+        });
+        bridge.showToast('Đã xuất ảnh ghép Trước–Sau (PNG) sắc nét sẵn sàng gửi Zalo!');
+      } catch (err) {
+        bridge.showToast(
+          err instanceof Error ? err.message : 'Không thể xuất ảnh ghép PNG.',
+          'error'
+        );
+      }
     },
 
     liveSlide: (pct: number) => {
